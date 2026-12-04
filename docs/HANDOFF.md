@@ -9,9 +9,14 @@
 ## Table of Contents
 
 1. [Architecture & Intuition (Read This First)](#1-architecture--intuition-read-this-first)
+   - [Canonical Production Entrypoints (`v3`)](#canonical-production-entrypoints-v3)
 2. [Prerequisites, Credentials & Environment Setup](#2-prerequisites-credentials--environment-setup)
+   - [Fresh-Machine S3 Bootstrap (Day-1 Setup)](#24-fresh-machine-s3-bootstrap-day-1-setup)
+   - [Required AWS IAM Permissions](#25-required-aws-iam-permissions)
 3. [Data Sources Inventory](#3-data-sources-inventory)
 4. [KG Update Pipeline: Scripts & Exact Order to Run Them](#4-kg-update-pipeline-scripts--exact-order-to-run-them)
+   - [Recommended Update Cadence](#recommended-update-cadence)
+   - [Pre-Update Backup & Rollback Guardrails](#pre-update-backup--rollback-guardrails)
    - [Phase 1: Harvest Metadata from Upstream Sources](#phase-1-harvest-metadata-from-upstream-sources)
    - [Phase 2: Link & Domain Validation Preprocessing](#phase-2-link--domain-validation-preprocessing)
    - [Phase 3: ML Variable Mapping (ClimateBERT → CESM Variables)](#phase-3-ml-variable-mapping-climatebert--cesm-variables)
@@ -93,6 +98,18 @@ AutoClimDS uses **two complementary KG stores** at runtime:
 > **Note on Directory Layout (`root` vs `Agents/v3/`):**  
 > On branch `v3`, `Agents/v3/` contains the complete v3 deployment bundle (including the 4 new scrapers `FloodNetData/`, `FloodSimBenchData/`, `MRMSData/`, `US311Data/`, `Agents/app_new_streamlitv2.py`, and `Agents/v3/KGNeptune/json_to_csvs.py`). Root `KGNeptune/json_to_csvs.py`, `NasaCMRData/`, `CMIP6Data/`, `ERA5Data/`, and `ML Model/` hold the shared upstream pipeline. Always check which copy you are running (see [Section 7](#7-important-gotchas--troubleshooting)).
 
+### Canonical Production Entrypoints (`v3`)
+
+The repository retains earlier iterations alongside `v3`. When modifying or debugging runtime behavior, edit the **active `v3` path**:
+
+| Layer | Active Production File (`v3`) | Legacy / Do Not Edit by Mistake |
+| :--- | :--- | :--- |
+| **Streamlit Web UI** | `Agents/v3/Agents/app_new_streamlitv2.py` | Root `Agents/app_new_streamlitv1.py` |
+| **Master Orchestrator** | `Agents/v3/Agents/climate_research_orchestrator_new_V1.py` | `Agents/v3/Agents/climate_research_orchestrator.py` |
+| **NASA CMR + Cloud KG** | `Agents/v3/Agents/nasa_cmr_data_acquisition_agent_V1.py` (queries `climate_knowledge_graph.db` + Neptune `GRAPH_ID`) | `Agents/v3/Agents/nasa_cmr_data_acquisition_agent.py` |
+| **Standalone KG Agent** | `Agents/v3/Agents/knowledge_graph_agent_bedrock.py` (used by CLI tests & `cesm_lens_langchain_agent.py`) | Root `Agents/knowledge_graph_agent_bedrock.py` |
+| **Simulation KG Agent** | `Agents/v3/Agents/simulation_kg_agent.py` (reads local `ERA5Meta`/`CMIP6Meta` + `simulation_datasets` SQLite) | Root `Agents/simulation_kg_agent.py` |
+
 ---
 
 ## 2. Prerequisites, Credentials & Environment Setup
@@ -137,6 +154,35 @@ All large pre-built artifacts (source JSONs, ML predictions, ~3 GB Neptune CSVs)
 - **Reading:** Public HTTPS read (no AWS credentials needed to download source JSONs or CSVs).
 - **Writing:** Requires maintainer AWS IAM permissions on `autoclimds-simulation-kg`.
 
+### 2.4 Fresh-Machine S3 Bootstrap (Day-1 Setup)
+After cloning the repo (`git checkout v3`), large metadata folders and Git LFS pointers (`ML Model/models/*.pth`, `CMIP6Meta`, `ERA5Meta`, `NasaCMRData/json_files`) will be missing or ~130-byte LFS stubs locally. Run these once before executing `predict_cmr.py`, `simulation_kg_agent.py`, or local rebuilds:
+
+```bash
+# 1. Materialize Git LFS files if LFS is configured
+git lfs pull
+
+# 2. Pull local simulation metadata needed by simulation_kg_agent.py & predict_cmr.py
+aws s3 sync s3://autoclimds-simulation-kg/CMIP6Data/CMIP6Meta/ CMIP6Data/CMIP6Meta/ --no-sign-request
+aws s3 sync s3://autoclimds-simulation-kg/ERA5Data/ERA5Meta/ ERA5Data/ERA5Meta/ --no-sign-request
+
+# 3. Mirror into Agents/v3/ if running v3 scripts directly inside Agents/v3/
+aws s3 sync s3://autoclimds-simulation-kg/CMIP6Data/CMIP6Meta/ Agents/v3/CMIP6Data/CMIP6Meta/ --no-sign-request
+aws s3 sync s3://autoclimds-simulation-kg/ERA5Data/ERA5Meta/ Agents/v3/ERA5Data/ERA5Meta/ --no-sign-request
+
+# 4. Pull observational JSONs & CESM dictionaries if running ML Model/predict_cmr.py locally
+aws s3 sync s3://autoclimds-simulation-kg/NasaCMRData/ NasaCMRData/ --no-sign-request
+aws s3 cp s3://autoclimds-simulation-kg/NOAAData/noaa_nasa_enhanced_multi_query.json NasaCMRData/noaa_json/noaa_nasa_enhanced_multi_query.json --no-sign-request
+```
+
+### 2.5 Required AWS IAM Permissions
+To run the full pipeline and cloud KG refresh without permission errors:
+- **Developer / Runtime IAM User or ECS Task Role:**
+  - `bedrock:InvokeModel` on `us-east-2` Claude Sonnet model(s).
+  - `neptune-graph:*` (or `ReadDataViaQuery`, `GetGraph`, `CreateGraph`, `DeleteGraph`) on `us-east-2`.
+  - `s3:GetObject`, `s3:PutObject`, `s3:ListBucket` on `arn:aws:s3:::autoclimds-simulation-kg/*` (for uploading refreshed JSONs, ML predictions, and `neptune_csvs/`).
+- **Neptune Analytics S3 Import Service Role:**
+  - When importing `s3://autoclimds-simulation-kg/neptune_csvs/` into Neptune Analytics, Neptune assumes an IAM service role with `neptune-graph.amazonaws.com` trust policy and `s3:GetObject` + `s3:ListBucket` access to `autoclimds-simulation-kg`.
+
 ---
 
 ## 3. Data Sources Inventory
@@ -162,6 +208,30 @@ All large pre-built artifacts (source JSONs, ML predictions, ~3 GB Neptune CSVs)
 ## 4. KG Update Pipeline: Scripts & Exact Order to Run Them
 
 Follow these phases **in exact order** when performing a full Knowledge Graph refresh. (If you are only adding a single new dataset, jump to [Section 5](#5-how-to-add-a-new-dataset-and-its-access-routes) or run Phase 5B for fast local testing.)
+
+### Recommended Update Cadence
+
+Not every change requires a 2-hour full Neptune rebuild. Choose the right update scope:
+
+| Update Scope | When to Run | Phases Required | AWS Compute Cost |
+| :--- | :--- | :--- | :--- |
+| **Fast Local / New City or Sensor Dataset** | Adding FloodNet, MRMS, FloodSimBench, US311, or custom metadata | Phase 1D → **Phase 5B** | **$0** (local SQLite) |
+| **Full Observational & Catalog Refresh** | Quarterly / Semesterly (new NASA CMR / NOAA collections) | Phase 1A → 2 → 3.3 → 4 → **5A** | Neptune Analytics import |
+| **Model / CESM Taxonomy Upgrade** | Only if NCAR adds CESM2 variables or changing embedding model | Phase 1B → 3.1–3.3 → 4 → **5A** | GPU recommended for `train.py` |
+| **Live Event Data (311 / FEMA / MRMS / FloodNet)** | Never needs KG rebuild just for new timestamps | *None* (acquisition agents query APIs live at runtime) | **$0** |
+
+### Pre-Update Backup & Rollback Guardrails
+
+> **Warning:** `KGNeptune/json_to_csvs.py` automatically overwrites `s3://autoclimds-simulation-kg/neptune_csvs/` at the end of `convert_to_csvs()`, and `load_new_datasets_to_sqlite.py` uses `INSERT OR REPLACE`. Always snapshot before overwriting!
+
+```bash
+# 1. Back up local SQLite database before running Phase 5B or agent tests
+cp Agents/v3/Agents/climate_knowledge_graph.db Agents/v3/Agents/climate_knowledge_graph.db.bak_$(date +%Y%m%d)
+
+# 2. Snapshot current S3 Neptune CSVs & source JSONs before running Phase 1 / Phase 4 uploads
+aws s3 sync s3://autoclimds-simulation-kg/neptune_csvs/ s3://autoclimds-simulation-kg/backups/neptune_csvs_$(date +%Y%m%d)/
+```
+- **Neptune Rollback / Cost Rule:** Create the **new** Neptune Analytics graph (`g-new`), validate it with [Stage 3](#stage-3-aws-neptune-graph--vector-index-check), switch `GRAPH_ID` in `.env` / ECS, and **only then** delete the old graph (`g-old`). Never leave two Neptune graphs running idle (~$150–$350/mo each).
 
 ### Phase 1: Harvest Metadata from Upstream Sources
 
@@ -245,6 +315,8 @@ Merge newly verified accessible domains (`Parent Domain` column) into `NasaCMRDa
 
 This phase maps observational/simulation dataset descriptions to standardized CESM variable names (`hasCESMVariable` / `hasCESMSimVariable` edges).
 
+> **Prerequisite:** `ML Model/predict_cmr.py` reads **local** metadata files relative to repo root (`NasaCMRData/json_files/individual_cmr_data.json`, `NasaCMRData/noaa_json/noaa_nasa_enhanced_multi_query.json`, `CMIP6Data/CMIP6Meta/220514_CMIP6_metaData_restartedInd-24949000.json`, and `ERA5Data/ERA5Meta/*.json`) plus materialized `ML Model/models/*`. Complete [Section 2.4](#24-fresh-machine-s3-bootstrap-day-1-setup) before running.
+
 ```bash
 cd "ML Model"
 
@@ -299,7 +371,7 @@ python json_to_csvs.py \
 
 Neptune Analytics builds its vector index at graph creation / import time from the OpenCypher CSVs on S3:
 
-1. Ensure all updated CSVs are in `s3://autoclimds-simulation-kg/neptune_csvs/`.
+1. Ensure all updated CSVs are in `s3://autoclimds-simulation-kg/neptune_csvs/` and your Neptune S3 import service role has `s3:GetObject` / `s3:ListBucket` permissions.
 2. In **AWS Console → Amazon Neptune → Analytics → Graphs → Create graph** (or AWS CLI `aws neptune-graph create-graph`):
    - **Data source:** `s3://autoclimds-simulation-kg/neptune_csvs/`
    - **Format:** `OPEN_CYPHER` (files use `~id`, `~label`, `~from`, `~to`)
@@ -307,8 +379,8 @@ Neptune Analytics builds its vector index at graph creation / import time from t
    - **Region:** `us-east-2` (to match Bedrock & S3)
 3. Once status becomes `AVAILABLE`, copy the new Graph ID (`g-xxxxxxxxxx`) into:
    - `Agents/v3/Agents/.env` → `GRAPH_ID=g-xxxxxxxxxx`
-   - ECS Task Definition environment variables (if deployed on AWS ECS Fargate; see `Agents/Final_LastWorkingCopy_DeployedForClass/aws_deployment_guide.md`).
-4. Delete or snapshot the old Neptune graph once validated to avoid paying for two idle graphs (~$150–$350/mo per running graph).
+   - **If deployed on AWS ECS Fargate / ECR:** Update `GRAPH_ID` in the ECS Task Definition (`AutoClimDS-Task`) and force a new deployment (and rebuild/push the Docker image from `Agents/v3/Dockerfile` if you added new Python agent code; see `Agents/Final_LastWorkingCopy_DeployedForClass/aws_deployment_guide.md`).
+4. **Validate first** ([Stage 3](#stage-3-aws-neptune-graph--vector-index-check)), then delete or snapshot the old Neptune graph to avoid paying for two idle graphs (~$150–$350/mo per graph).
 
 ---
 
@@ -316,6 +388,24 @@ Neptune Analytics builds its vector index at graph creation / import time from t
 
 To test new datasets **immediately** in the Streamlit app and specialized agents without waiting for a full Neptune Analytics import (~30–60 min):
 
+> **Fresh-Clone Prerequisite:** `load_new_datasets_to_sqlite.py` checks `if not db_path.exists(): return` and does **not** create the SQLite tables itself. On a fresh clone without `climate_knowledge_graph.db`, initialize the schema first:
+> ```bash
+> cd Agents/v3/Agents
+> python -c "
+> import sqlite3
+> conn = sqlite3.connect('climate_knowledge_graph.db')
+> conn.execute('''CREATE TABLE IF NOT EXISTS stored_datasets (
+>     dataset_id TEXT PRIMARY KEY, title TEXT, short_name TEXT,
+>     dataset_properties TEXT, dataset_labels TEXT, total_relationships INTEGER,
+>     relationship_types TEXT, links TEXT, created_at TEXT, updated_at TEXT)''')
+> conn.execute('''CREATE TABLE IF NOT EXISTS dataset_relationships (
+>     id INTEGER PRIMARY KEY AUTOINCREMENT, dataset_id TEXT, relationship_type TEXT,
+>     connected_id TEXT, connected_labels TEXT, connected_properties TEXT, created_at TEXT)''')
+> conn.commit(); conn.close()
+> "
+> ```
+
+Then load the local dataset JSONs into SQLite:
 ```bash
 cd Agents/v3/Agents
 python load_new_datasets_to_sqlite.py
@@ -603,11 +693,17 @@ conn.close()
    - However, embedding spaces from different models are **not aligned**! Always ensure `EMBEDDING_MODEL_NAME` in `KGNeptune/json_to_csvs.py` matches `Agents/v3/Agents/knowledge_graph_agent_bedrock.py` (`BAAI/bge-small-en-v1.5` recommended) before regenerating Neptune CSVs.
 2. **Duplicate `KGNeptune/json_to_csvs.py` Files:**
    - Root `KGNeptune/json_to_csvs.py` and `Agents/v3/KGNeptune/json_to_csvs.py` diverged slightly during v2/v3 development: `Agents/v3/KGNeptune/json_to_csvs.py` includes `FloodNetData`, `FloodSimBenchData`, `MRMSData`, and `US311Data` in `nasa_noaa_files`, whereas root `KGNeptune/json_to_csvs.py` defaults to `BAAI/bge-small-en-v1.5`. Reconcile or run with both updates applied before a full cloud rebuild.
-3. **Working Directory Matters for `climate_knowledge_graph.db`:**
+3. **`json_to_csvs.py` Ignores `--input` & Flushes Final Embeddings Late:**
+   - `convert_to_csvs(self, input_file, output_dir)` ignores the `--input` CLI argument and always downloads the hardcoded `nasa_noaa_files`, CMIP6, and ERA5 keys from `https://autoclimds-simulation-kg.s3.us-east-2.amazonaws.com`. Upload new JSONs to S3 (or modify `convert_to_csvs` for local reads) before running it.
+   - `self._finalize_embeddings()` is called *after* `self.write_nodes_csv(output_dir_path)`, so up to the last `<100` nodes in `self.embedding_queue` are embedded in memory after CSVs are written unless you call `self._finalize_embeddings()` right before `write_nodes_csv()`.
+4. **`load_new_datasets_to_sqlite.py` Fresh-DB Check & `US311Data` Omission:**
+   - Exits cleanly with an error if `climate_knowledge_graph.db` does not exist yet (no `CREATE TABLE` DDL); initialize the tables first (see [Phase 5B](#phase-5b-refresh-local-sqlite-cache-climate_knowledge_graphdb)).
+   - Currently lists `FloodNet`, `FloodSimBench`, and `MRMS` in `NEW_DATASET_FILES` (add `US311Data` if you also want 311 categories indexed in local `stored_datasets`).
+5. **Working Directory Matters for `climate_knowledge_graph.db`:**
    - Agents use relative path `"climate_knowledge_graph.db"`. Always launch Streamlit or test scripts from **`Agents/v3/Agents/`** so all agents read and write to the exact same SQLite file!
-4. **Local `ERA5Meta/` & `CMIP6Meta/` Required for `simulation_kg_agent.py`:**
+6. **Local `ERA5Meta/` & `CMIP6Meta/` Required for `simulation_kg_agent.py`:**
    - `simulation_kg_agent.py` looks for `ERA5Data/ERA5Meta/` and `CMIP6Data/CMIP6Meta/` relative to the repo root (`ROOT_DIR`). If those folders are empty locally, download them from S3 (`aws s3 sync s3://autoclimds-simulation-kg/ERA5Data/ERA5Meta/ ERA5Data/ERA5Meta/`).
-5. **AWS Bedrock `top_p` Parameter Error:**
+7. **AWS Bedrock `top_p` Parameter Error:**
    - Newer Claude models on Bedrock (`us.anthropic.claude-sonnet-4-5-20250929-v1:0`) do not allow specifying both `temperature` and `top_p`. Agents in `v3` use only `temperature: 0.1`.
-6. **Git LFS Files:**
+8. **Git LFS Files:**
    - Check `NasaCMRData/linkPreprocessing/assumed_working_parent_domains.csv` and `ML Model/models/*.pth` — if they show ~130-byte text pointers (`version https://git-lfs.github.com/spec/v1`), pull/fetch the actual assets from S3 (`s3://autoclimds-simulation-kg/`) or `git lfs pull`.
