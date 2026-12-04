@@ -3995,7 +3995,7 @@ class JSONToCSVConverter:
             logger.error(f"Error during S3 upload: {str(e)}")
             return False
 
-    def convert_to_csvs(self, input_file, output_dir):
+    def convert_to_csvs(self, input_file=None, output_dir='neptune_csvs'):
         """Convert JSON data to Neptune CSV format."""
         try:
             self.reset_state()
@@ -4016,45 +4016,61 @@ class JSONToCSVConverter:
             # Using pre-computed ML predictions for CESM variable mapping
             logger.info("Using pre-computed ML predictions for CESM variable to dataset mapping")
 
-            # Load and merge multiple NASA/NOAA JSON files from S3
-            logger.info("📥 Loading NASA/NOAA data files from S3...")
-            nasa_noaa_files = [
-                'NOAAData/noaa_nasa_enhanced_multi_query.json',
-                'NasaCMRData/structured_cmr_data.json',
-                'FloodNetData/floodnet_data.json',
-                'FloodSimBenchData/floodsimbench_data.json',
-                'MRMSData/mrms_data.json',
-                'US311Data/us311_data.json',
-            ]
-
-            merged_data = {}
-            for s3_key in nasa_noaa_files:
-                try:
-                    logger.info(f"  Loading {s3_key}...")
-                    data = self._download_s3_json(s3_key)
-                    if data:
-                        dataset_count = len(data.get('Dataset', []))
-                        logger.info(f"  ✓ Loaded {dataset_count} datasets from {s3_key}")
-                        if not merged_data:
-                            merged_data = data
-                        else:
-                            merged_data = self._merge_json_data(merged_data, data)
-                except Exception as e:
-                    logger.warning(f"  ⚠️  Could not load {s3_key}: {e}")
-
-            if merged_data:
-                total_datasets = len(merged_data.get('Dataset', []))
-                logger.info(f"📊 Merged data contains {total_datasets} unique datasets")
+            if input_file:
+                logger.info(f"📥 Loading explicit input JSON: {input_file}")
+                if input_file.startswith('s3://'):
+                    parts = input_file[5:].split('/', 1)
+                    s3_key = parts[1] if len(parts) > 1 else parts[0]
+                    merged_data = self._download_s3_json(s3_key)
+                elif os.path.exists(input_file):
+                    with open(input_file, 'r', encoding='utf-8') as f:
+                        merged_data = json.load(f)
+                else:
+                    raise FileNotFoundError(f"Input JSON not found: {input_file}")
+                if not merged_data:
+                    raise ValueError(f"Failed to load data from {input_file}")
                 self.json_data = merged_data
-                logger.info(f" Successfully loaded and merged NASA/NOAA data")
-                # Process the merged data
                 self._process_loaded_data()
             else:
-                raise FileNotFoundError("Failed to load any NASA/NOAA data from S3")
+                # Load and merge multiple NASA/NOAA/v3 JSON files from S3
+                logger.info("📥 Loading NASA/NOAA data files from S3...")
+                nasa_noaa_files = [
+                    'NOAAData/noaa_nasa_enhanced_multi_query.json',
+                    'NasaCMRData/structured_cmr_data.json',
+                    'FloodNetData/floodnet_data.json',
+                    'FloodSimBenchData/floodsimbench_data.json',
+                    'MRMSData/mrms_data.json',
+                    'US311Data/us311_data.json',
+                ]
 
-            # Process climate simulation files (CMIP6 and ERA5)
-            logger.info("🌍 Processing climate simulation datasets...")
-            self.process_climate_simulations()
+                merged_data = {}
+                for s3_key in nasa_noaa_files:
+                    try:
+                        logger.info(f"  Loading {s3_key}...")
+                        data = self._download_s3_json(s3_key)
+                        if data:
+                            dataset_count = len(data.get('Dataset', []))
+                            logger.info(f"  ✓ Loaded {dataset_count} datasets from {s3_key}")
+                            if not merged_data:
+                                merged_data = data
+                            else:
+                                merged_data = self._merge_json_data(merged_data, data)
+                    except Exception as e:
+                        logger.warning(f"  ⚠️  Could not load {s3_key}: {e}")
+
+                if merged_data:
+                    total_datasets = len(merged_data.get('Dataset', []))
+                    logger.info(f"📊 Merged data contains {total_datasets} unique datasets")
+                    self.json_data = merged_data
+                    logger.info(f" Successfully loaded and merged NASA/NOAA data")
+                    # Process the merged data
+                    self._process_loaded_data()
+                else:
+                    raise FileNotFoundError("Failed to load any NASA/NOAA data from S3")
+
+                # Process climate simulation files (CMIP6 and ERA5)
+                logger.info("🌍 Processing climate simulation datasets...")
+                self.process_climate_simulations()
 
             # Create CESM variable to dataset mappings using pre-computed predictions (includes both observational and simulation data)
             try:
@@ -4069,6 +4085,13 @@ class JSONToCSVConverter:
                 logger.info("✅ Successfully created CESM variable similarity relationships")
             except Exception as e:
                 logger.error(f"❌ Error creating CESM similarity relationships: {e}")
+
+            # Finalize any remaining embeddings BEFORE writing CSVs so trailing nodes include vectors
+            if self.generate_embeddings:
+                logger.info(" Processing remaining embeddings...")
+                self._finalize_embeddings()
+                total_with_embeddings = sum(1 for node in self.nodes.values() if 'embedding' in node)
+                logger.info(f" Generated embeddings for {total_with_embeddings} nodes")
 
             # Write CSV files (Windows-compatible path)
             output_dir_path = os.path.abspath(output_dir)
@@ -4100,23 +4123,17 @@ class JSONToCSVConverter:
             with open(summary_path, 'w') as f:
                 json.dump(summary, f, indent=2)
             
-            # Finalize any remaining embeddings
-            if self.generate_embeddings:
-                logger.info(" Processing remaining embeddings...")
-                self._finalize_embeddings()
-                total_with_embeddings = sum(1 for node in self.nodes.values() if 'embedding' in node)
-                logger.info(f" Generated embeddings for {total_with_embeddings} nodes")
-            
             logger.info(f" Conversion complete. Created {len(self.nodes)} nodes and {len(self.relationships)} relationships")
             logger.info(f" Conversion summary written to {summary_path}")
 
-            # Automatically upload CSVs to S3
-            logger.info("📤 Uploading CSVs to S3 bucket...")
-            upload_success = self._upload_csvs_to_s3(output_dir_path, 'neptune_csvs')
-            if upload_success:
-                logger.info(f"✅ Successfully uploaded all CSVs to s3://{self.s3_bucket}/neptune_csvs/")
-            else:
-                logger.warning("⚠️  Failed to upload some files to S3. CSVs are still available locally.")
+            # Automatically upload CSVs to S3 only for full default S3 builds (skip on explicit local --input test runs)
+            if not input_file:
+                logger.info("📤 Uploading CSVs to S3 bucket...")
+                upload_success = self._upload_csvs_to_s3(output_dir_path, 'neptune_csvs')
+                if upload_success:
+                    logger.info(f"✅ Successfully uploaded all CSVs to s3://{self.s3_bucket}/neptune_csvs/")
+                else:
+                    logger.warning("⚠️  Failed to upload some files to S3. CSVs are still available locally.")
 
             return summary_path
 
@@ -4148,7 +4165,7 @@ def upload_to_s3(local_dir, bucket_name, prefix):
 
 def main():
     parser = argparse.ArgumentParser(description='Convert JSON to Neptune CSV format (NASA CMR and NOAA OneStop) - Supports S3!')
-    parser.add_argument('--input', default='../NasaCMRData/noaa_json/noaa_nasa_enhanced_multi_query.json',
+    parser.add_argument('--input', default=None,
                        help='Input JSON file path or S3 URI (e.g., s3://autoclimds-simulation-kg/NasaCMRData/file.json)')
     parser.add_argument('--output-dir', default='neptune_csvs', help='Output directory for CSV files')
     parser.add_argument('--upload-s3', help='S3 bucket name to upload files (optional)')

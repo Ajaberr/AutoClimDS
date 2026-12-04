@@ -17,7 +17,66 @@ NEW_DATASET_FILES = {
     "FloodNet":       "../FloodNetData/floodnet_json/floodnet_data.json",
     "FloodSimBench":  "../FloodSimBenchData/floodsimbench_json/floodsimbench_data.json",
     "MRMS":           "../MRMSData/mrms_json/mrms_data.json",
+    "US311":          "../US311Data/us311_json/us311_data.json",
 }
+
+
+def ensure_schema(conn: sqlite3.Connection) -> None:
+    """Create stored_datasets and dataset_relationships tables if missing."""
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS stored_datasets (
+            dataset_id TEXT PRIMARY KEY,
+            title TEXT,
+            short_name TEXT,
+            dataset_properties TEXT,
+            dataset_labels TEXT,
+            total_relationships INTEGER,
+            relationship_types TEXT,
+            links TEXT,
+            created_at TEXT,
+            updated_at TEXT
+        )
+    """)
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS dataset_relationships (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            dataset_id TEXT,
+            relationship_type TEXT,
+            connected_id TEXT,
+            connected_labels TEXT,
+            connected_properties TEXT,
+            created_at TEXT,
+            FOREIGN KEY (dataset_id) REFERENCES stored_datasets (dataset_id)
+        )
+    """)
+    conn.commit()
+
+
+def normalize_links(raw_links: list) -> list:
+    """Ensure every link dict exposes both 'url' and 'href' plus 'type'."""
+    normalized = []
+    for link in raw_links or []:
+        if isinstance(link, dict):
+            entry = dict(link)
+            url_val = entry.get("url") or entry.get("href", "")
+            if url_val:
+                entry.setdefault("url", url_val)
+                entry.setdefault("href", url_val)
+            if "type" not in entry and url_val:
+                if url_val.startswith("s3://"):
+                    entry["type"] = "S3"
+                elif "earthdata.nasa.gov" in url_val.lower():
+                    entry["type"] = "Earthdata"
+                elif url_val.startswith("https://doi.org/"):
+                    entry["type"] = "DOI"
+                elif url_val.startswith("http"):
+                    entry["type"] = "HTTP"
+                else:
+                    entry["type"] = "Other"
+            normalized.append(entry)
+        else:
+            normalized.append(link)
+    return normalized
 
 
 def insert_datasets(conn: sqlite3.Connection, source_name: str, kg_data: dict) -> int:
@@ -48,7 +107,7 @@ def insert_datasets(conn: sqlite3.Connection, source_name: str, kg_data: dict) -
         if ds.get("links"):
             rel_types.append("hasLink")
 
-        links = ds.get("links", [])
+        links = normalize_links(ds.get("links", []))
 
         cur.execute("""
             INSERT OR REPLACE INTO stored_datasets
@@ -77,11 +136,8 @@ def main():
     script_dir = Path(__file__).parent
     db_path = script_dir / DB_PATH
 
-    if not db_path.exists():
-        print(f"ERROR: database not found at {db_path}")
-        return
-
     conn = sqlite3.connect(str(db_path))
+    ensure_schema(conn)
 
     total = 0
     for source_name, rel_path in NEW_DATASET_FILES.items():

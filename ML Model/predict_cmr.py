@@ -14,6 +14,7 @@ import re
 import os
 
 # Clear GPU memory and check device
+use_cuda = False
 if torch.cuda.is_available():
     try:
         torch.cuda.empty_cache()
@@ -22,13 +23,12 @@ if torch.cuda.is_available():
         test_tensor = torch.tensor([1.0]).cuda()
         print(f"🔧 Cleared GPU cache and verified CUDA works")
         del test_tensor
+        use_cuda = True
     except Exception as e:
         print(f"⚠️  CUDA test failed: {e}")
         print("   Falling back to CPU")
-        device = torch.device("cpu")
-        exit()
 
-device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+device = torch.device("cuda" if use_cuda else "cpu")
 print(f"ÜÇ Using device: {device}")
 
 if device.type == 'cuda':

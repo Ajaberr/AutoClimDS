@@ -3,12 +3,18 @@
 Fix the existing CESM variables CSV by properly quoting fields.
 """
 
+import argparse
 import csv
 import os
 import shutil
 
-def fix_cesm_csv():
-    input_file = "/mnt/c/Users/ahmed/Documents/Work/LEAP/ClimateKGAgenticAI/NasaCMRData/cesm_variables/cesm_variables_raw.csv"
+def fix_cesm_csv(input_file=None):
+    if input_file is None:
+        input_file = os.path.join(
+            os.path.dirname(os.path.abspath(__file__)),
+            "cesm_variables",
+            "cesm_variables_raw.csv",
+        )
 
     if not os.path.exists(input_file):
         print(f"Error: {input_file} not found")
@@ -92,8 +98,8 @@ def fix_cesm_csv():
         writer = csv.writer(f, quoting=csv.QUOTE_ALL)
         writer.writerows(fixed_rows)
 
-    print(f"✓ Fixed CSV with {len(fixed_rows)-1} variables")
-    print(f"✓ All fields are now properly quoted")
+    print(f"[OK] Fixed CSV with {len(fixed_rows)-1} variables")
+    print(f"[OK] All fields are now properly quoted")
 
     # Show first few lines
     print("\nFirst 3 lines of fixed CSV:")
@@ -103,4 +109,7 @@ def fix_cesm_csv():
                 print(f"  {line.strip()}")
 
 if __name__ == "__main__":
-    fix_cesm_csv()
+    parser = argparse.ArgumentParser(description="Fix quoting in CESM variables CSV.")
+    parser.add_argument("--input", default=None, help="Path to cesm_variables_raw.csv")
+    args = parser.parse_args()
+    fix_cesm_csv(args.input)
