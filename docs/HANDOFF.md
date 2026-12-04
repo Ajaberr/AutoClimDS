@@ -280,7 +280,7 @@ aws s3 cp noaa_json/noaa_nasa_enhanced_multi_query.json s3://autoclimds-simulati
 ```bash
 cd NasaCMRData
 python cesm_scraper.py
-python fix_cesm_csv.py   # NOTE: verify input_file path inside fix_cesm_csv.py points to your local cesm_variables_raw.csv!
+python fix_cesm_csv.py   # Defaults to ./cesm_variables/cesm_variables_raw.csv (or pass --input <path>)
 aws s3 cp cesm_variables/cesm_variables_raw.csv s3://autoclimds-simulation-kg/NasaCMRData/cesm_variables/cesm_variables_raw.csv
 ```
 
@@ -381,10 +381,11 @@ python json_to_csvs.py \
   --reliable-domains ../../../NasaCMRData/linkPreprocessing/assumed_working_parent_domains.csv
 ```
 **CLI Flags Reference:**
+- `--input`: Optional path to a single local JSON file or `s3://` URI for targeted/offline test conversion (skips auto-uploading to `neptune_csvs/`). When omitted, runs the full S3 multi-source merge (`NOAAData`, `NasaCMRData`, `FloodNet`, `FloodSimBench`, `MRMS`, `US311`, `CMIP6`, `ERA5`).
 - `--output-dir`: Local folder for generated CSVs and `conversion_summary.json` (default: `neptune_csvs`).
-- `--generate-embeddings`: Generates 384-d embeddings (`embedding:List` column) for `DataCategory`, `Variable`, `CESMVariable`, `ScienceKeyword`, `Location`, `SpatialResolution`, `TemporalResolution`, and workflow nodes (default: `True`).
+- `--generate-embeddings`: Generates 384-d embeddings (`embedding:vector` column) for `DataCategory`, `Variable`, `CESMVariable`, `ScienceKeyword`, `Location`, `SpatialResolution`, `TemporalResolution`, and workflow nodes (default: `True`).
 - `--reliable-domains`: Path to `assumed_working_parent_domains.csv` for setting `has_reliable_link`.
-- `--upload-s3` / `--s3-prefix`: Optional extra upload target (`convert_to_csvs` already calls `_upload_csvs_to_s3(output_dir_path, 'neptune_csvs')` automatically if `boto3` S3 credentials exist).
+- `--upload-s3` / `--s3-prefix`: Optional extra upload target (`convert_to_csvs` already calls `_upload_csvs_to_s3(output_dir_path, 'neptune_csvs')` automatically on full default S3 runs if `boto3` S3 credentials exist).
 
 ---
 
@@ -409,31 +410,14 @@ Neptune Analytics builds its vector index at graph creation / import time from t
 
 To test new datasets **immediately** in the Streamlit app and specialized agents without waiting for a full Neptune Analytics import (~30–60 min):
 
-> **Fresh-Clone Prerequisite:** `load_new_datasets_to_sqlite.py` checks `if not db_path.exists(): return` and does **not** create the SQLite tables itself. On a fresh clone without `climate_knowledge_graph.db`, initialize the schema first:
-> ```bash
-> cd Agents/v3/Agents
-> python -c "
-> import sqlite3
-> conn = sqlite3.connect('climate_knowledge_graph.db')
-> conn.execute('''CREATE TABLE IF NOT EXISTS stored_datasets (
->     dataset_id TEXT PRIMARY KEY, title TEXT, short_name TEXT,
->     dataset_properties TEXT, dataset_labels TEXT, total_relationships INTEGER,
->     relationship_types TEXT, links TEXT, created_at TEXT, updated_at TEXT)''')
-> conn.execute('''CREATE TABLE IF NOT EXISTS dataset_relationships (
->     id INTEGER PRIMARY KEY AUTOINCREMENT, dataset_id TEXT, relationship_type TEXT,
->     connected_id TEXT, connected_labels TEXT, connected_properties TEXT, created_at TEXT)''')
-> conn.commit(); conn.close()
-> "
-> ```
-
-Then load the local dataset JSONs into SQLite:
 ```bash
 cd Agents/v3/Agents
 python load_new_datasets_to_sqlite.py
 ```
 What this does:
-- Reads `FloodNetData/floodnet_json/floodnet_data.json`, `FloodSimBenchData/floodsimbench_json/floodsimbench_data.json`, and `MRMSData/mrms_json/mrms_data.json` (edit `NEW_DATASET_FILES` inside `load_new_datasets_to_sqlite.py` to also include `US311Data` or any new custom JSON).
-- Executes `INSERT OR REPLACE INTO stored_datasets` in `Agents/v3/Agents/climate_knowledge_graph.db` with properties, inferred `relationship_types`, and `links` JSON.
+- Automatically creates `stored_datasets` and `dataset_relationships` tables in `Agents/v3/Agents/climate_knowledge_graph.db` if running on a fresh clone.
+- Reads `FloodNetData/floodnet_json/floodnet_data.json`, `FloodSimBenchData/floodsimbench_json/floodsimbench_data.json`, `MRMSData/mrms_json/mrms_data.json`, and `US311Data/us311_json/us311_data.json` (skipping any JSON not downloaded locally yet; add custom JSONs to `NEW_DATASET_FILES` as needed).
+- Normalizes `links` (populating both `"url"` and `"href"` plus `type`) and runs `INSERT OR REPLACE INTO stored_datasets`.
 - Restart the Streamlit UI to pick up changes:
   ```bash
   cd Agents/v3/Agents
@@ -528,10 +512,10 @@ AutoClimDS determines how to download a dataset from its `links` array:
 
 3. **Whitelist New Domains:**
    - Append your new host domain (e.g., `https://data.example.org`) to `NasaCMRData/linkPreprocessing/assumed_working_parent_domains.csv` so `has_reliable_link` evaluates to `True`.
-   - If your scraper only uses `load_new_datasets_to_sqlite.py` (bypassing `json_to_csvs.py` temporarily), make sure each object in `dataset["links"]` includes `"url"` or `"href"` (if using `"href"` only, update `load_new_datasets_to_sqlite.py` or include both `"url"` and `"href"` so `nasa_cmr_data_acquisition_agent_V1.py` finds `link['url']` cleanly!).
+   - Whitelist new domains in `NasaCMRData/linkPreprocessing/assumed_working_parent_domains.csv` so `has_reliable_link` evaluates to `True`.
+   - `load_new_datasets_to_sqlite.py` automatically normalizes `"href"` → `"url"` and infers `"type"` when loading scraper JSONs into `stored_datasets.links`.
 
-> **Important Schema Detail:**  
-> `floodnet_scraper.py` writes `"href"` in `"links"`, while `nasa_cmr_data_acquisition_agent_V1.py` looks for `link.get("url")` in `stored_datasets.links` (because Neptune `Link` nodes rename `href` → `url`). When inserting via `load_new_datasets_to_sqlite.py`, either include `"url": href` alongside `"href"` or have your dedicated acquisition tool read `url` / `href`!
+> **Tip:** Both `KGNeptune/json_to_csvs.py` and `Agents/v3/KGNeptune/json_to_csvs.py` are now kept identical and support `EMBEDDING_MODEL_NAME` (`BAAI/bge-small-en-v1.5` default).
 
 ### Step 3: Register the Dataset in KG Builders
 
@@ -712,47 +696,35 @@ conn.close()
 1. **Embedding Model Consistency (`all-MiniLM-L6-v2` vs `BAAI/bge-small-en-v1.5`):**
    - Both produce **384-dimensional vectors**, so queries will not crash on dimension mismatch.
    - However, embedding spaces from different models are **not aligned**! Always ensure `EMBEDDING_MODEL_NAME` in `KGNeptune/json_to_csvs.py` matches `Agents/v3/Agents/knowledge_graph_agent_bedrock.py` (`BAAI/bge-small-en-v1.5` recommended) before regenerating Neptune CSVs.
-2. **Duplicate `KGNeptune/json_to_csvs.py` Files:**
-   - Root `KGNeptune/json_to_csvs.py` and `Agents/v3/KGNeptune/json_to_csvs.py` both default to `EMBEDDING_MODEL_NAME=BAAI/bge-small-en-v1.5`, **but** `Agents/v3/KGNeptune/json_to_csvs.py` includes `FloodNetData`, `FloodSimBenchData`, `MRMSData`, and `US311Data` in `nasa_noaa_files` whereas root `KGNeptune/json_to_csvs.py` only lists NOAA and NASA CMR. Always run `Agents/v3/KGNeptune/json_to_csvs.py` (or keep both in sync) for full v3 rebuilds.
-3. **`json_to_csvs.py` Ignores `--input` & Flushes Final Embeddings Late:**
-   - `convert_to_csvs(self, input_file, output_dir)` ignores the `--input` CLI argument and always downloads the hardcoded `nasa_noaa_files`, CMIP6, and ERA5 keys from `https://autoclimds-simulation-kg.s3.us-east-2.amazonaws.com`. Upload new JSONs to S3 (or modify `convert_to_csvs` for local reads) before running it.
-   - `self._finalize_embeddings()` is called *after* `self.write_nodes_csv(output_dir_path)`, so up to the last `<100` nodes in `self.embedding_queue` are embedded in memory after CSVs are written unless you call `self._finalize_embeddings()` right before `write_nodes_csv()`.
-4. **`load_new_datasets_to_sqlite.py` Fresh-DB Check & `US311Data` Omission:**
-   - Exits cleanly with an error if `climate_knowledge_graph.db` does not exist yet (no `CREATE TABLE` DDL); initialize the tables first (see [Phase 5B](#phase-5b-refresh-local-sqlite-cache-climate_knowledge_graphdb)).
-   - Currently lists `FloodNet`, `FloodSimBench`, and `MRMS` in `NEW_DATASET_FILES` (add `US311Data` if you also want 311 categories indexed in local `stored_datasets`).
-5. **Working Directory Matters for `climate_knowledge_graph.db`:**
+2. **Duplicate `KGNeptune/json_to_csvs.py` Copies:**
+   - Root `KGNeptune/json_to_csvs.py` and `Agents/v3/KGNeptune/json_to_csvs.py` are synced (both use `BAAI/bge-small-en-v1.5`, all 6 S3 observational/urban feeds, `--input`, and pre-CSV embedding flush). If you modify one, update the other so they stay identical.
+3. **Working Directory Matters for `climate_knowledge_graph.db`:**
    - Agents use relative path `"climate_knowledge_graph.db"`. Always launch Streamlit or test scripts from **`Agents/v3/Agents/`** so all agents read and write to the exact same SQLite file!
-6. **Local `ERA5Meta/` & `CMIP6Meta/` Required for `simulation_kg_agent.py`:**
+4. **Local `ERA5Meta/` & `CMIP6Meta/` Required for `simulation_kg_agent.py`:**
    - `simulation_kg_agent.py` looks for `ERA5Data/ERA5Meta/` and `CMIP6Data/CMIP6Meta/` relative to the repo root (`ROOT_DIR`). If those folders are empty locally, download them from S3 (`aws s3 sync s3://autoclimds-simulation-kg/ERA5Data/ERA5Meta/ ERA5Data/ERA5Meta/`).
-7. **AWS Bedrock `top_p` Parameter Error:**
+5. **AWS Bedrock `top_p` Parameter Error:**
    - Newer Claude models on Bedrock (`us.anthropic.claude-sonnet-4-5-20250929-v1:0`) do not allow specifying both `temperature` and `top_p`. Agents in `v3` use only `temperature: 0.1`.
-8. **Git LFS Files:**
+6. **Git LFS Files:**
    - Check `NasaCMRData/linkPreprocessing/assumed_working_parent_domains.csv` and `ML Model/models/*.pth` — if they show ~130-byte text pointers (`version https://git-lfs.github.com/spec/v1`), pull/fetch the actual assets from S3 (`s3://autoclimds-simulation-kg/`) or `git lfs pull`.
 
 ---
 
 ## 8. Known Issues & Half-Finished Work
 
-Be aware of the following incomplete migrations, technical debt, and known bugs observed in the `v3` codebase before extending it:
+Be aware of the following remaining architectural debt and incomplete migrations in the `v3` codebase before extending it:
 
 ### 8.1 Knowledge Graph & Ingestion Pipeline
 1. **No Full-Catalog Local Vector Index Without AWS Neptune:**
-   - Local `climate_knowledge_graph.db` (`stored_datasets`) currently acts as a **selected-dataset cache** plus the v2/v3 urban/radar datasets (`FloodNet`, `FloodSimBench`, `MRMS`).
-   - Full ~106K-dataset observational semantic vector search (`knowledge_graph_agent_bedrock.py`, `nasa_cmr_data_acquisition_agent_V1.py`) still requires a live **AWS Neptune Analytics** cluster (`GRAPH_ID`). Migrating all ~1.48M nodes/embeddings to a pure-local vector store (e.g., SQLite/FAISS/Chroma) was prototyped conceptually but is **not implemented** in `v3`.
-2. **`json_to_csvs.py` Code Smells & Unfinished Cleanup:**
-   - **Duplicated script:** Both `KGNeptune/json_to_csvs.py` and `Agents/v3/KGNeptune/json_to_csvs.py` exist; only the `v3` copy includes `FloodNetData`, `FloodSimBenchData`, `MRMSData`, and `US311Data`. They should be merged into a single canonical script.
-   - **`--input` argument is dead code:** `convert_to_csvs(self, input_file, output_dir)` ignores `input_file` and fetches hardcoded S3 keys instead.
-   - **Trailing embedding flush bug:** `_finalize_embeddings()` is invoked *after* `write_nodes_csv()` inside `convert_to_csvs()`, meaning the final `<100` queued nodes miss having their embeddings serialized to CSV unless `_finalize_embeddings()` is moved above `write_nodes_csv()`.
-   - **Unconditional S3 upload:** `_upload_csvs_to_s3(output_dir_path, 'neptune_csvs')` always runs at the end of `convert_to_csvs()` even when `--upload-s3` is not specified (logs warnings if no write credentials exist).
-3. **`load_new_datasets_to_sqlite.py` Incomplete Coverage & Schema Gap:**
-   - Missing `US311Data` (`us311_data.json`) in `NEW_DATASET_FILES`.
-   - Does not create `stored_datasets` / `dataset_relationships` tables if `climate_knowledge_graph.db` is absent (exits with an error instead).
-   - **Link key inconsistency (`href` vs `url`):** `floodnet_scraper.py` (and the other v3 scrapers) emit `"href"` inside `links`, whereas `nasa_cmr_data_acquisition_agent_V1.py` expects `"url"` in `stored_datasets.links`.
-4. **No Automated Full-Catalog CMIP6 Scraper:**
+   - Local `climate_knowledge_graph.db` (`stored_datasets`) acts as a **selected-dataset cache** plus the v2/v3 urban/radar datasets (`FloodNet`, `FloodSimBench`, `MRMS`, `US311`).
+   - Full ~106K-dataset observational semantic vector search (`knowledge_graph_agent_bedrock.py`, `nasa_cmr_data_acquisition_agent_V1.py`) still requires a live **AWS Neptune Analytics** cluster (`GRAPH_ID`). Migrating all ~1.48M nodes/embeddings to a pure-local vector store (e.g., SQLite/FAISS/Chroma) is **not implemented** in `v3`.
+2. **Structural Duplication & Slow O(N²) Similarity in `json_to_csvs.py`:**
+   - Root `KGNeptune/`, `NasaCMRData/`, `ML Model/` are duplicated under `Agents/v3/` as part of the v3 deployment bundle; consolidating into a single package is unfinished.
+   - `create_cesm_similarity_relationships` runs pairwise `SequenceMatcher` across ~2,245 CESM variables (~2.5M comparisons), adding several minutes even to targeted single-dataset `--input` runs.
+   - `_upload_csvs_to_s3(output_dir_path, 'neptune_csvs')` still runs automatically on default (`--input` omitted) S3 builds even without `--upload-s3` (logs a warning if write credentials are absent).
+3. **No Automated Full-Catalog CMIP6 Scraper:**
    - `CMIP6Data/cmip6_meta_resolver.py` inspects, searches, and downloads files *using* an existing local CMIP6 metadata JSON (`CMIP6Meta/220514_CMIP6_metaData_restartedInd-24949000.json`), rather than harvesting and rebuilding that ~100K+ CMIP6 catalog file from ESGF from scratch.
-5. **Hardcoded Developer Paths & CUDA Exit in Upstream Prep Scripts:**
-   - `NasaCMRData/fix_cesm_csv.py` hardcodes `/mnt/c/Users/ahmed/Documents/Work/LEAP/ClimateKGAgenticAI/...` and must be updated before execution.
-   - `ML Model/predict_cmr.py` reads local files only (no S3 fallback) and calls `exit()` on line 29 if PyTorch detects CUDA (`torch.cuda.is_available()`) yet a quick CUDA tensor check fails, instead of falling back to CPU cleanly.
+4. **`ML Model/predict_cmr.py` Local-Only Inputs:**
+   - Reads metadata from local `NasaCMRData/`, `CMIP6Data/`, and `ERA5Data/` directories (requires running [Section 2.4](#24-fresh-machine-s3-bootstrap-day-1-setup) first; no automatic S3 fallback).
 
 ### 8.2 Agents, Prototypes & Deployment Hygiene
 1. **Unwired Crawler Prototype (`knowledge_graph_crawler.py`):**
