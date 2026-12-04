@@ -10,6 +10,7 @@ import sqlite3
 import os
 from datetime import datetime
 from pathlib import Path
+from urllib.parse import urlparse
 
 DB_PATH = "climate_knowledge_graph.db"
 
@@ -63,9 +64,11 @@ def normalize_links(raw_links: list) -> list:
                 entry.setdefault("url", url_val)
                 entry.setdefault("href", url_val)
             if "type" not in entry and url_val:
+                parsed = urlparse(url_val)
+                host = (parsed.hostname or "").lower()
                 if url_val.startswith("s3://"):
                     entry["type"] = "S3"
-                elif "earthdata.nasa.gov" in url_val.lower():
+                elif host == "earthdata.nasa.gov" or host.endswith(".earthdata.nasa.gov"):
                     entry["type"] = "Earthdata"
                 elif url_val.startswith("https://doi.org/"):
                     entry["type"] = "DOI"
