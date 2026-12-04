@@ -38,6 +38,7 @@
    - [Stage 4: Local SQLite (`climate_knowledge_graph.db`) Check](#stage-4-local-sqlite-climate_knowledge_graphdb-check)
    - [Stage 5: Access Route & End-to-End Agent Smoke Tests](#stage-5-access-route--end-to-end-agent-smoke-tests)
 7. [Important Gotchas & Troubleshooting](#7-important-gotchas--troubleshooting)
+8. [Known Issues & Half-Finished Work](#8-known-issues--half-finished-work)
 
 ---
 
@@ -727,3 +728,38 @@ conn.close()
    - Newer Claude models on Bedrock (`us.anthropic.claude-sonnet-4-5-20250929-v1:0`) do not allow specifying both `temperature` and `top_p`. Agents in `v3` use only `temperature: 0.1`.
 8. **Git LFS Files:**
    - Check `NasaCMRData/linkPreprocessing/assumed_working_parent_domains.csv` and `ML Model/models/*.pth` — if they show ~130-byte text pointers (`version https://git-lfs.github.com/spec/v1`), pull/fetch the actual assets from S3 (`s3://autoclimds-simulation-kg/`) or `git lfs pull`.
+
+---
+
+## 8. Known Issues & Half-Finished Work
+
+Be aware of the following incomplete migrations, technical debt, and known bugs observed in the `v3` codebase before extending it:
+
+### 8.1 Knowledge Graph & Ingestion Pipeline
+1. **No Full-Catalog Local Vector Index Without AWS Neptune:**
+   - Local `climate_knowledge_graph.db` (`stored_datasets`) currently acts as a **selected-dataset cache** plus the v2/v3 urban/radar datasets (`FloodNet`, `FloodSimBench`, `MRMS`).
+   - Full ~106K-dataset observational semantic vector search (`knowledge_graph_agent_bedrock.py`, `nasa_cmr_data_acquisition_agent_V1.py`) still requires a live **AWS Neptune Analytics** cluster (`GRAPH_ID`). Migrating all ~1.48M nodes/embeddings to a pure-local vector store (e.g., SQLite/FAISS/Chroma) was prototyped conceptually but is **not implemented** in `v3`.
+2. **`json_to_csvs.py` Code Smells & Unfinished Cleanup:**
+   - **Duplicated script:** Both `KGNeptune/json_to_csvs.py` and `Agents/v3/KGNeptune/json_to_csvs.py` exist; only the `v3` copy includes `FloodNetData`, `FloodSimBenchData`, `MRMSData`, and `US311Data`. They should be merged into a single canonical script.
+   - **`--input` argument is dead code:** `convert_to_csvs(self, input_file, output_dir)` ignores `input_file` and fetches hardcoded S3 keys instead.
+   - **Trailing embedding flush bug:** `_finalize_embeddings()` is invoked *after* `write_nodes_csv()` inside `convert_to_csvs()`, meaning the final `<100` queued nodes miss having their embeddings serialized to CSV unless `_finalize_embeddings()` is moved above `write_nodes_csv()`.
+   - **Unconditional S3 upload:** `_upload_csvs_to_s3(output_dir_path, 'neptune_csvs')` always runs at the end of `convert_to_csvs()` even when `--upload-s3` is not specified (logs warnings if no write credentials exist).
+3. **`load_new_datasets_to_sqlite.py` Incomplete Coverage & Schema Gap:**
+   - Missing `US311Data` (`us311_data.json`) in `NEW_DATASET_FILES`.
+   - Does not create `stored_datasets` / `dataset_relationships` tables if `climate_knowledge_graph.db` is absent (exits with an error instead).
+   - **Link key inconsistency (`href` vs `url`):** `floodnet_scraper.py` (and the other v3 scrapers) emit `"href"` inside `links`, whereas `nasa_cmr_data_acquisition_agent_V1.py` expects `"url"` in `stored_datasets.links`.
+4. **No Automated Full-Catalog CMIP6 Scraper:**
+   - `CMIP6Data/cmip6_meta_resolver.py` inspects, searches, and downloads files *using* an existing local CMIP6 metadata JSON (`CMIP6Meta/220514_CMIP6_metaData_restartedInd-24949000.json`), rather than harvesting and rebuilding that ~100K+ CMIP6 catalog file from ESGF from scratch.
+5. **Hardcoded Developer Paths & CUDA Exit in Upstream Prep Scripts:**
+   - `NasaCMRData/fix_cesm_csv.py` hardcodes `/mnt/c/Users/ahmed/Documents/Work/LEAP/ClimateKGAgenticAI/...` and must be updated before execution.
+   - `ML Model/predict_cmr.py` reads local files only (no S3 fallback) and calls `exit()` on line 29 if PyTorch detects CUDA (`torch.cuda.is_available()`) yet a quick CUDA tensor check fails, instead of falling back to CPU cleanly.
+
+### 8.2 Agents, Prototypes & Deployment Hygiene
+1. **Unwired Crawler Prototype (`knowledge_graph_crawler.py`):**
+   - `Agents/v3/Agents/knowledge_graph_crawler.py` is a standalone demo script that harvests 10 sample ESGF/NASA CMR records into `raw_graph_data.jsonl`. It is **not** connected to `json_to_csvs.py` or `climate_knowledge_graph.db`.
+2. **Duplicate Agent & Deployment Directories:**
+   - The repo retains `Agents/v2_Deployment/` alongside `Agents/v3/`, plus legacy non-V1 files (`climate_research_orchestrator.py`, `nasa_cmr_data_acquisition_agent.py`) inside `Agents/v3/Agents/`. Cleaning up or archiving unused variants is still pending.
+3. **Standalone `knowledge_graph_agent_bedrock.py` vs Orchestrator Routing:**
+   - In `v3`, `climate_research_orchestrator_new_V1.py` routes observational discovery/Neptune calls through `nasa_cmr_data_acquisition_agent_V1.py` rather than calling `knowledge_graph_agent_bedrock.py` directly (`knowledge_graph_agent_bedrock.py` is only invoked standalone or by `cesm_lens_langchain_agent.py` / legacy `climate_research_orchestrator.py`).
+4. **Hardcoded Admin Fallback & Auth Hardening:**
+   - `Agents/v3/Agents/app_new_streamlitv2.py` ships with `ADMIN_DEFAULT_PASS = "admin123"` and personal Columbia emails in `Agents/v3/Agents/user_config.json`. Replace both before any multi-user or public deployment.
