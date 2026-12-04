@@ -30,18 +30,36 @@ ADMIN_DEFAULT_PASS = "admin123"
 _config_lock = threading.Lock()
 
 import hashlib
+import hmac
+import secrets
+
+_PBKDF2_ITERATIONS = 600_000
+
 
 def hash_password(password: str) -> str:
-    """Hash password string using SHA-256"""
+    """Hash password string using salted PBKDF2-HMAC-SHA256."""
     if not password:
         return ""
-    return hashlib.sha256(password.encode('utf-8')).hexdigest()
+    salt = secrets.token_bytes(16)
+    dk = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt, _PBKDF2_ITERATIONS)
+    return f"pbkdf2_sha256${_PBKDF2_ITERATIONS}${salt.hex()}${dk.hex()}"
+
 
 def verify_password(password: str, hashed: str) -> bool:
-    """Verify plaintext password against stored SHA-256 hash"""
+    """Verify plaintext password against stored PBKDF2-HMAC-SHA256 hash."""
     if not password or not hashed:
         return False
-    return hash_password(password) == hashed
+    parts = hashed.split("$")
+    if len(parts) != 4 or parts[0] != "pbkdf2_sha256":
+        return False
+    try:
+        iterations = int(parts[1])
+        salt = bytes.fromhex(parts[2])
+        expected = bytes.fromhex(parts[3])
+    except ValueError:
+        return False
+    dk = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt, iterations)
+    return hmac.compare_digest(dk, expected)
 
 def load_config():
     """Load user configuration with password store support"""

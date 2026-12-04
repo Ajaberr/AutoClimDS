@@ -23,6 +23,7 @@ import pandas as pd  # Re-enabled - pandas is working
 import numpy as np   # Re-enabled with pandas
 from collections import defaultdict
 from difflib import SequenceMatcher
+from urllib.parse import urlparse
 
 # Configure logging first
 logging.basicConfig(
@@ -1115,10 +1116,11 @@ class JSONToCSVConverter:
                     
                     # Determine link type
                     href = link.get('href', '')
+                    host = (urlparse(href).hostname or '').lower()
                     if href.startswith('s3://'):
                         link_type = 'S3'
-                    elif 'earthdata.nasa.gov' in href.lower():
-                        link_type = 'Earthdata'  
+                    elif host == 'earthdata.nasa.gov' or host.endswith('.earthdata.nasa.gov'):
+                        link_type = 'Earthdata'
                     elif href.startswith('https://doi.org/'):
                         link_type = 'DOI'
                     elif href.startswith('http'):

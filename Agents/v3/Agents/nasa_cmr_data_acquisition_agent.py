@@ -30,6 +30,31 @@ from pathlib import Path
 from urllib.parse import urlparse
 from http.cookiejar import CookieJar
 
+
+def _is_s3_url(url: str) -> bool:
+    """Return True if URL points to s3:// or an Amazon S3 virtual-hosted/path-style host."""
+    if url.startswith("s3://"):
+        return True
+    try:
+        host = (urlparse(url).hostname or "").lower()
+    except Exception:
+        return False
+    return host == "s3.amazonaws.com" or host.endswith(".s3.amazonaws.com") or (
+        ".s3." in host and host.endswith(".amazonaws.com")
+    )
+
+
+def _is_earthdata_search_url(url: str) -> bool:
+    """Return True if URL points to search.earthdata.nasa.gov or a /search query endpoint."""
+    try:
+        parsed = urlparse(url)
+        host = (parsed.hostname or "").lower()
+        if host == "search.earthdata.nasa.gov":
+            return True
+        return parsed.path.endswith("/search") and bool(parsed.query)
+    except Exception:
+        return False
+
 # Data analysis and processing
 import numpy as np
 import pandas as pd
@@ -703,7 +728,7 @@ class S3Pipeline(DataAccessPipeline):
 
     def can_handle(self, url: str) -> bool:
         """Check if URL is an S3 path"""
-        return url.startswith('s3://') or 's3.amazonaws.com' in url
+        return _is_s3_url(url)
 
     def setup_authentication(self) -> bool:
         """Setup S3 access (tries anonymous first, then credentials if needed)"""
@@ -3125,7 +3150,7 @@ class LoadS3DataTool(BaseTool):
             print(f" Loading data from: {path_or_url}")
 
             # Check if this is a search URL (not an actual data file URL)
-            if "search.earthdata.nasa.gov/search" in path_or_url or "/search?" in path_or_url:
+            if _is_earthdata_search_url(path_or_url):
                 return f" ❌ This is a search URL, not a direct data file URL.\n" + \
                        f" Searching for data files in: {path_or_url}\n" + \
                        f" Path does not exist: {path_or_url}\n" + \
@@ -4121,7 +4146,7 @@ class ValidateAllDataLinksCompatibilityTool(BaseTool):
                             continue
 
                         # Check URL type and compatibility
-                        if "search.earthdata.nasa.gov" in url or "/search?" in url:
+                        if _is_earthdata_search_url(url):
                             output += f"   🔍 Search URL (not direct data): {url[:60]}...\n"
                             dataset_search_urls += 1
                             search_urls += 1
