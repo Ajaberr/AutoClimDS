@@ -190,7 +190,7 @@ To run the full pipeline and cloud KG refresh without permission errors:
 ### 2.6 Streamlit UI Authentication (`user_config.json`)
 `Agents/v3/Agents/app_new_streamlitv2.py` enforces an email allowlist and admin password gate on startup (`ADMIN_DEFAULT_PASS = "admin123"`). Before testing in the browser (Stage 5):
 1. Open `Agents/v3/Agents/user_config.json`.
-2. Add your email address to `"allowed_emails"` and set `"admin_email"` to the new maintainer's email.
+2. Add your email address to `"allowed_emails"` and set `"admin_email"` to the new maintainer's email. (If upgrading an existing entry whose `"password_hash"` does not start with `"pbkdf2_sha256$"`, remove that entry under `"users"` so a salted PBKDF2-HMAC-SHA256 hash is created on next login.)
 3. Log in at `http://localhost:8501` using that email (or update `ADMIN_DEFAULT_PASS` in `app_new_streamlitv2.py` before deploying publicly).
 
 ### 2.7 Lab AWS Resource Inventory
@@ -498,7 +498,7 @@ AutoClimDS determines how to download a dataset from its `links` array:
    - Creates a separate `Link` vertex (`link_{dataset_id}_{idx}`) and a `(:Dataset)-[:hasLink]->(:Link)` edge.
    - Automatically classifies `link_type` from URL pattern:
      - `s3://...` → `S3`
-     - Contains `earthdata.nasa.gov` → `Earthdata`
+     - Hostname is `earthdata.nasa.gov` or `*.earthdata.nasa.gov` → `Earthdata`
      - Starts with `https://doi.org/` → `DOI`
      - Starts with `http` → `HTTP`
      - Anything else → `Other`
