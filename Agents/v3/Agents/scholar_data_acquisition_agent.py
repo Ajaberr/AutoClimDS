@@ -48,7 +48,7 @@ SEMANTIC_SCHOLAR_BASE = "https://api.semanticscholar.org/graph/v1"
 SCHOLAR_API_KEY       = os.getenv("SEMANTIC_SCHOLAR_API_KEY", "")
 DOWNLOAD_DIR          = "scholar_downloads"
 BEDROCK_REGION        = os.getenv("BEDROCK_REGION", "us-east-2")
-BEDROCK_MODEL_ID      = os.getenv("BEDROCK_MODEL_ID", "us.anthropic.claude-sonnet-4-20250514-v1:0")
+BEDROCK_MODEL_ID      = os.getenv("BEDROCK_MODEL_ID", "us.anthropic.claude-sonnet-4-5-20250929-v1:0")
 
 os.makedirs(DOWNLOAD_DIR, exist_ok=True)
 

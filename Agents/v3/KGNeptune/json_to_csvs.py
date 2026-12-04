@@ -576,8 +576,8 @@ class JSONToCSVConverter:
     def _load_embedding_model(self):
         """Load the sentence transformer model for embedding generation - same as machine_learning.py."""
         try:
-            logger.info("Loading sentence transformer model: all-MiniLM-L6-v2 (same as machine_learning.py)")
-            self.embedding_model = SentenceTransformer("all-MiniLM-L6-v2")
+            logger.info(f"Loading sentence transformer model: {os.getenv('EMBEDDING_MODEL_NAME', 'BAAI/bge-small-en-v1.5')}")
+            self.embedding_model = SentenceTransformer(os.getenv("EMBEDDING_MODEL_NAME", "BAAI/bge-small-en-v1.5"))
             logger.info(" Embedding model loaded successfully - compatible with machine_learning.py")
         except Exception as e:
             logger.error(f"Error loading embedding model: {e}")

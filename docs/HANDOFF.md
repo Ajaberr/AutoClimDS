@@ -13,6 +13,8 @@
 2. [Prerequisites, Credentials & Environment Setup](#2-prerequisites-credentials--environment-setup)
    - [Fresh-Machine S3 Bootstrap (Day-1 Setup)](#24-fresh-machine-s3-bootstrap-day-1-setup)
    - [Required AWS IAM Permissions](#25-required-aws-iam-permissions)
+   - [Streamlit UI Authentication (`user_config.json`)](#26-streamlit-ui-authentication-user_configjson)
+   - [Lab AWS Resource Inventory](#27-lab-aws-resource-inventory)
 3. [Data Sources Inventory](#3-data-sources-inventory)
 4. [KG Update Pipeline: Scripts & Exact Order to Run Them](#4-kg-update-pipeline-scripts--exact-order-to-run-them)
    - [Recommended Update Cadence](#recommended-update-cadence)
@@ -182,6 +184,24 @@ To run the full pipeline and cloud KG refresh without permission errors:
   - `s3:GetObject`, `s3:PutObject`, `s3:ListBucket` on `arn:aws:s3:::autoclimds-simulation-kg/*` (for uploading refreshed JSONs, ML predictions, and `neptune_csvs/`).
 - **Neptune Analytics S3 Import Service Role:**
   - When importing `s3://autoclimds-simulation-kg/neptune_csvs/` into Neptune Analytics, Neptune assumes an IAM service role with `neptune-graph.amazonaws.com` trust policy and `s3:GetObject` + `s3:ListBucket` access to `autoclimds-simulation-kg`.
+
+### 2.6 Streamlit UI Authentication (`user_config.json`)
+`Agents/v3/Agents/app_new_streamlitv2.py` enforces an email allowlist and admin password gate on startup (`ADMIN_DEFAULT_PASS = "admin123"`). Before testing in the browser (Stage 5):
+1. Open `Agents/v3/Agents/user_config.json`.
+2. Add your email address to `"allowed_emails"` and set `"admin_email"` to the new maintainer's email.
+3. Log in at `http://localhost:8501` using that email (or update `ADMIN_DEFAULT_PASS` in `app_new_streamlitv2.py` before deploying publicly).
+
+### 2.7 Lab AWS Resource Inventory
+Reference identifiers for existing cloud infrastructure (all in **Ohio / `us-east-2`**; see `Agents/Final_LastWorkingCopy_DeployedForClass/aws_deployment_guide.md` for full ECS setup):
+
+| AWS Service | Resource Name / URI | Purpose |
+| :--- | :--- | :--- |
+| **S3** | `s3://autoclimds-simulation-kg/` | Source metadata JSONs, ML predictions, and ~3 GB `neptune_csvs/` |
+| **Neptune Analytics** | Configured via `GRAPH_ID` (`g-...`) in `.env` / ECS | Cloud OpenCypher + 384-d HNSW vector index |
+| **ECS Fargate Cluster** | `AutoClimDS-Cluster` | Hosts containerized Streamlit UI |
+| **ECS Task Definition** | `AutoClimDS-Task` | Container spec + env vars (`GRAPH_ID`, `AUTO_CLIM_DATA_DIR`, etc.) |
+| **ECR Repository** | `682033467946.dkr.ecr.us-east-2.amazonaws.com/autoclimds` | Docker images built from `Agents/v3/Dockerfile` |
+| **EFS File System** | `AutoclimDS-Storage` (mounted at `/mnt/efs/data`) | Persistent storage for sessions, downloaded data, and SQLite DB |
 
 ---
 
@@ -692,7 +712,7 @@ conn.close()
    - Both produce **384-dimensional vectors**, so queries will not crash on dimension mismatch.
    - However, embedding spaces from different models are **not aligned**! Always ensure `EMBEDDING_MODEL_NAME` in `KGNeptune/json_to_csvs.py` matches `Agents/v3/Agents/knowledge_graph_agent_bedrock.py` (`BAAI/bge-small-en-v1.5` recommended) before regenerating Neptune CSVs.
 2. **Duplicate `KGNeptune/json_to_csvs.py` Files:**
-   - Root `KGNeptune/json_to_csvs.py` and `Agents/v3/KGNeptune/json_to_csvs.py` diverged slightly during v2/v3 development: `Agents/v3/KGNeptune/json_to_csvs.py` includes `FloodNetData`, `FloodSimBenchData`, `MRMSData`, and `US311Data` in `nasa_noaa_files`, whereas root `KGNeptune/json_to_csvs.py` defaults to `BAAI/bge-small-en-v1.5`. Reconcile or run with both updates applied before a full cloud rebuild.
+   - Root `KGNeptune/json_to_csvs.py` and `Agents/v3/KGNeptune/json_to_csvs.py` both default to `EMBEDDING_MODEL_NAME=BAAI/bge-small-en-v1.5`, **but** `Agents/v3/KGNeptune/json_to_csvs.py` includes `FloodNetData`, `FloodSimBenchData`, `MRMSData`, and `US311Data` in `nasa_noaa_files` whereas root `KGNeptune/json_to_csvs.py` only lists NOAA and NASA CMR. Always run `Agents/v3/KGNeptune/json_to_csvs.py` (or keep both in sync) for full v3 rebuilds.
 3. **`json_to_csvs.py` Ignores `--input` & Flushes Final Embeddings Late:**
    - `convert_to_csvs(self, input_file, output_dir)` ignores the `--input` CLI argument and always downloads the hardcoded `nasa_noaa_files`, CMIP6, and ERA5 keys from `https://autoclimds-simulation-kg.s3.us-east-2.amazonaws.com`. Upload new JSONs to S3 (or modify `convert_to_csvs` for local reads) before running it.
    - `self._finalize_embeddings()` is called *after* `self.write_nodes_csv(output_dir_path)`, so up to the last `<100` nodes in `self.embedding_queue` are embedded in memory after CSVs are written unless you call `self._finalize_embeddings()` right before `write_nodes_csv()`.

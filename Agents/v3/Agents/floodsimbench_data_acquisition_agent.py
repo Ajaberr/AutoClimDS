@@ -47,7 +47,7 @@ _RAINFALL_CACHE: dict = {}
 DOWNLOAD_DIR     = "floodsimbench_downloads"
 DB_PATH          = "climate_knowledge_graph.db"
 BEDROCK_REGION   = os.getenv("BEDROCK_REGION", "us-east-2")
-BEDROCK_MODEL_ID = os.getenv("BEDROCK_MODEL_ID", "us.anthropic.claude-sonnet-4-20250514-v1:0")
+BEDROCK_MODEL_ID = os.getenv("BEDROCK_MODEL_ID", "us.anthropic.claude-sonnet-4-5-20250929-v1:0")
 
 # Actual region prefixes from the dataset (each city has multiple sub-regions)
 CITY_MAP = {

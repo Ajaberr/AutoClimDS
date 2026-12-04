@@ -41,7 +41,7 @@ MRMS_SERVER      = "https://mrms.ncep.noaa.gov/data/2D"
 DOWNLOAD_DIR     = "mrms_downloads"
 DB_PATH          = "climate_knowledge_graph.db"
 BEDROCK_REGION   = os.getenv("BEDROCK_REGION", "us-east-2")
-BEDROCK_MODEL_ID = os.getenv("BEDROCK_MODEL_ID", "us.anthropic.claude-sonnet-4-20250514-v1:0")
+BEDROCK_MODEL_ID = os.getenv("BEDROCK_MODEL_ID", "us.anthropic.claude-sonnet-4-5-20250929-v1:0")
 
 os.makedirs(DOWNLOAD_DIR, exist_ok=True)
 

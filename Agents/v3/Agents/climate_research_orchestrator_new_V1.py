@@ -248,7 +248,7 @@ def get_us_311_agent():
 
 
 BEDROCK_REGION = "us-east-2"
-BEDROCK_MODEL_ID = "us.anthropic.claude-sonnet-4-20250514-v1:0"
+BEDROCK_MODEL_ID = "us.anthropic.claude-sonnet-4-5-20250929-v1:0"
 
 # Shared conversation context for LAMBDA repair loop
 _LAMBDA_CONTEXT: list = []
@@ -289,7 +289,6 @@ class BedrockClaudeLLM(BaseLLM):
                 "max_tokens": 4096,
                 "messages": [{"role": "user", "content": prompt}],
                 "temperature": 0.1,
-                "top_p": 0.9,
                 "stop_sequences": stop_sequences
             })
             

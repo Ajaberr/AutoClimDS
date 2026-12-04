@@ -1,4 +1,6 @@
-# AutoClimDS v2: Climate Data Science Agentic AI — A Knowledge Graph is All You Need
+# AutoClimDS v2/v3: Climate Data Science Agentic AI — A Knowledge Graph is All You Need
+
+> **Maintainer & KG Update Handoff Runbook:** See **[`docs/HANDOFF.md`](../../docs/HANDOFF.md)** at the repository root for complete instructions on updating the KG, adding datasets & access routes, and validating updates.
 
 ## Paper
 

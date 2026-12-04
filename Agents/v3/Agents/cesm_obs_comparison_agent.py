@@ -36,7 +36,7 @@ logger = logging.getLogger(__name__)
 # --- Bedrock LLM Wrapper (Standard across all agents) ---
 import boto3
 BEDROCK_REGION = "us-east-2"
-BEDROCK_MODEL_ID = "us.anthropic.claude-sonnet-4-20250514-v1:0"
+BEDROCK_MODEL_ID = "us.anthropic.claude-sonnet-4-5-20250929-v1:0"
 
 class BedrockClaudeLLM(LLM):
     bedrock: Any = None
@@ -64,7 +64,6 @@ class BedrockClaudeLLM(LLM):
                 "max_tokens": 4096,
                 "messages": [{"role": "user", "content": prompt}],
                 "temperature": 0.1,
-                "top_p": 0.9,
                 "stop_sequences": stop_sequences
             })
             response = self.bedrock.invoke_model(modelId=self.model_id, body=body)

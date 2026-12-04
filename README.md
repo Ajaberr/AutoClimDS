@@ -1,5 +1,7 @@
 # AutoClimDS: Climate Data Science Agentic AI — A Knowledge Graph is All You Need
 
+> **Maintainer & KG Update Handoff Runbook:** For step-by-step instructions on updating the Knowledge Graph, data sources, script execution order, adding datasets/access routes, and post-update validation, see **[`docs/HANDOFF.md`](docs/HANDOFF.md)** (active codebase lives on branch **`v3`**).
+
 This repository implements a proof-of-concept system for agentic AI workflows in climate data science powered by a knowledge graph (KG). The system integrates datasets from sources like NASA CMR, NOAA OneStop, ERA5, and CMIP6, enabling natural-language-driven data discovery, acquisition, and analysis.
 
 ## Abstract
