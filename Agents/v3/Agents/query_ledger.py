@@ -83,7 +83,7 @@ def init_ledger(db_path: Optional[str] = None) -> str:
     if abs_target in _INITIALIZED_DBS and os.path.exists(target):
         return target
     _ensure_parent_dir(target)
-    conn = sqlite3.connect(target)
+    conn = sqlite3.connect(target, timeout=30.0)
     try:
         conn.execute(
             """
@@ -234,7 +234,7 @@ def log_query_entry(
     val_json = json.dumps(validation_items_shown or [])
     meta_json = json.dumps(metadata or {}, default=str)
 
-    conn = sqlite3.connect(target)
+    conn = sqlite3.connect(target, timeout=30.0)
     try:
         conn.execute(
             """
@@ -316,7 +316,7 @@ def update_feedback(
         return False
 
     params.append(entry_uuid)
-    conn = sqlite3.connect(target)
+    conn = sqlite3.connect(target, timeout=30.0)
     try:
         cur = conn.execute(
             f"UPDATE query_ledger SET {', '.join(updates)} WHERE entry_uuid = ?",
@@ -386,7 +386,7 @@ def query_entries(
     sql = f"SELECT * FROM query_ledger {where_sql} ORDER BY timestamp DESC, id DESC LIMIT ?"
     params.append(int(limit))
 
-    conn = sqlite3.connect(target)
+    conn = sqlite3.connect(target, timeout=30.0)
     conn.row_factory = sqlite3.Row
     try:
         rows = conn.execute(sql, params).fetchall()

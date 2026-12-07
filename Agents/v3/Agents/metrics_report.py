@@ -16,6 +16,7 @@ or pre-KG-update vs post-KG-update).
 from __future__ import annotations
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor, as_completed
 import json
 import os
 import sqlite3
@@ -81,7 +82,13 @@ def collect_kg_coverage(kg_db_path: Optional[str] = None) -> Dict[str, Any]:
                 src = "unknown"
                 try:
                     props = json.loads(props_j or "{}")
-                    src = props.get("source") or props.get("organization") or "unknown"
+                    src = (
+                        props.get("source")
+                        or props.get("data_center")
+                        or props.get("archive_center")
+                        or props.get("organization")
+                        or "unknown"
+                    )
                 except Exception:
                     pass
                 sources[src] = sources.get(src, 0) + 1
@@ -120,47 +127,54 @@ def collect_kg_coverage(kg_db_path: Optional[str] = None) -> Dict[str, Any]:
     return coverage
 
 
-def check_live_kg_links(sample_urls: List[Dict[str, str]], max_links: int = 10, timeout_sec: float = 5.0) -> Dict[str, Any]:
-    """Probe a bounded sample of stored KG URLs for live HTTP reachability."""
+def _probe_single_url(item: Dict[str, str], timeout_sec: float) -> Dict[str, Any]:
     import requests
 
-    checked = 0
-    reachable = 0
-    details: List[Dict[str, Any]] = []
+    url = item.get("url", "")
+    status_code: Optional[int] = None
+    ok = False
+    err = ""
+    try:
+        resp = requests.head(url, timeout=timeout_sec, allow_redirects=True)
+        status_code = resp.status_code
+        if status_code == 405:
+            resp = requests.get(url, timeout=timeout_sec, stream=True)
+            status_code = resp.status_code
+        ok = status_code < 400
+    except Exception as exc:
+        err = type(exc).__name__
+    return {
+        "dataset_id": item.get("dataset_id", ""),
+        "url": url,
+        "status_code": status_code,
+        "reachable": ok,
+        "error": err,
+    }
 
+
+def check_live_kg_links(sample_urls: List[Dict[str, str]], max_links: int = 10, timeout_sec: float = 5.0) -> Dict[str, Any]:
+    """Concurrently probe a bounded sample of stored KG URLs for live HTTP reachability."""
+    candidates: List[Dict[str, str]] = []
     seen = set()
     for item in sample_urls:
         url = item.get("url", "")
         if not url or url in seen:
             continue
         seen.add(url)
-        if checked >= max_links:
+        candidates.append(item)
+        if len(candidates) >= max_links:
             break
-        checked += 1
-        status_code: Optional[int] = None
-        ok = False
-        err = ""
-        try:
-            resp = requests.head(url, timeout=timeout_sec, allow_redirects=True)
-            status_code = resp.status_code
-            if status_code == 405:
-                resp = requests.get(url, timeout=timeout_sec, stream=True)
-                status_code = resp.status_code
-            ok = status_code < 400
-        except Exception as exc:
-            err = type(exc).__name__
-        if ok:
-            reachable += 1
-        details.append(
-            {
-                "dataset_id": item.get("dataset_id", ""),
-                "url": url,
-                "status_code": status_code,
-                "reachable": ok,
-                "error": err,
-            }
-        )
 
+    details: List[Dict[str, Any]] = []
+    if candidates:
+        max_workers = min(5, len(candidates))
+        with ThreadPoolExecutor(max_workers=max_workers) as pool:
+            futures = [pool.submit(_probe_single_url, item, timeout_sec) for item in candidates]
+            for fut in as_completed(futures):
+                details.append(fut.result())
+
+    checked = len(details)
+    reachable = sum(1 for d in details if d.get("reachable"))
     return {
         "live_links_checked": checked,
         "live_links_reachable": reachable,
@@ -192,13 +206,37 @@ def build_before_after_comparison(
     compare_by: str = "run_tag",
     label_a: Optional[str] = None,
     label_b: Optional[str] = None,
+    compare_initiators: str = "interactive",
 ) -> Optional[Dict[str, Any]]:
-    """Compare two cohorts (e.g., two model IDs or two run_tags) before vs after."""
+    """
+    Compare two cohorts (e.g., two model IDs or two run_tags) before vs after.
+    `compare_initiators`:
+      - 'interactive' (default): compare only 'real user' + 'developer/tester' queries so
+        fast automated 'system test' checks do not skew LLM latency comparisons.
+      - 'all': include all initiators.
+      - 'system test' | 'real user' | 'developer/tester': single initiator only.
+    """
     if compare_by not in ("run_tag", "model_id"):
         compare_by = "run_tag"
 
+    if compare_initiators == "interactive":
+        allowed_inits = {"real user", "developer/tester"}
+        scoped_entries = [e for e in entries if e.get("initiator") in allowed_inits]
+        # Fall back to all entries if no interactive rows exist in both cohorts
+        if not scoped_entries:
+            scoped_entries = entries
+            scope_label = "all"
+        else:
+            scope_label = "real user + developer/tester"
+    elif compare_initiators == "all":
+        scoped_entries = entries
+        scope_label = "all"
+    else:
+        scoped_entries = [e for e in entries if e.get("initiator") == compare_initiators]
+        scope_label = compare_initiators
+
     groups: Dict[str, List[Dict[str, Any]]] = {}
-    for e in entries:
+    for e in scoped_entries:
         val = str(e.get(compare_by) or "").strip()
         if val:
             groups.setdefault(val, []).append(e)
@@ -224,6 +262,7 @@ def build_before_after_comparison(
 
     return {
         "compare_by": compare_by,
+        "initiator_scope": scope_label,
         "before_label": label_a,
         "after_label": label_b,
         "before": sum_a,
@@ -280,6 +319,7 @@ def generate_report_data(
     compare_by: str = "run_tag",
     compare_a: Optional[str] = None,
     compare_b: Optional[str] = None,
+    compare_initiators: str = "interactive",
     baseline_json_path: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Gather all metrics and comparisons into a serializable dictionary."""
@@ -300,7 +340,11 @@ def generate_report_data(
         live_links = check_live_kg_links(kg_cov["sample_urls"], max_links=max_live_links)
 
     comparison = build_before_after_comparison(
-        entries, compare_by=compare_by, label_a=compare_a, label_b=compare_b
+        entries,
+        compare_by=compare_by,
+        label_a=compare_a,
+        label_b=compare_b,
+        compare_initiators=compare_initiators,
     )
 
     report: Dict[str, Any] = {
@@ -406,7 +450,7 @@ def render_markdown_report(report: Dict[str, Any]) -> str:
             [
                 f"## 5. Before / After Comparison (`{comp['compare_by']}`)",
                 "",
-                f"Comparing **`{comp['before_label']}` (Before)** vs **`{comp['after_label']}` (After)**:",
+                f"Comparing **`{comp['before_label']}` (Before)** vs **`{comp['after_label']}` (After)** *(scope: `{comp.get('initiator_scope', 'all')}`)*:",
                 "",
                 "| Metric | Before | After | Delta |",
                 "| :--- | :---: | :---: | :---: |",
@@ -447,6 +491,7 @@ def write_report(
     compare_by: str = "run_tag",
     compare_a: Optional[str] = None,
     compare_b: Optional[str] = None,
+    compare_initiators: str = "interactive",
     baseline_json_path: Optional[str] = None,
 ) -> Tuple[Dict[str, Any], str]:
     """Generate and persist Markdown + JSON metrics reports."""
@@ -458,6 +503,7 @@ def write_report(
         compare_by=compare_by,
         compare_a=compare_a,
         compare_b=compare_b,
+        compare_initiators=compare_initiators,
         baseline_json_path=baseline_json_path,
     )
     md = render_markdown_report(report)
@@ -487,6 +533,12 @@ def _cli():
     parser.add_argument("--compare-by", choices=["run_tag", "model_id"], default="run_tag")
     parser.add_argument("--compare-a", help="Before cohort label (run_tag or model_id)")
     parser.add_argument("--compare-b", help="After cohort label (run_tag or model_id)")
+    parser.add_argument(
+        "--compare-initiators",
+        choices=["interactive", "all", "real user", "developer/tester", "system test"],
+        default="interactive",
+        help="Scope entries included in before/after comparison",
+    )
     parser.add_argument("--baseline-json", help="Optional prior JSON report to diff against")
     args = parser.parse_args()
 
@@ -500,6 +552,7 @@ def _cli():
         compare_by=args.compare_by,
         compare_a=args.compare_a,
         compare_b=args.compare_b,
+        compare_initiators=args.compare_initiators,
         baseline_json_path=args.baseline_json,
     )
     print(f"Wrote Markdown report: {args.output_md}")

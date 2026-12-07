@@ -12,6 +12,7 @@ with `initiator="system test"`.
 from __future__ import annotations
 
 import argparse
+import ast
 import io
 import json
 import os
@@ -103,6 +104,45 @@ def get_commit_context(commit: str = "HEAD", diff_base: Optional[str] = None) ->
     }
 
 
+def _expand_changed_paths_via_imports(changed_files: List[str]) -> List[str]:
+    """
+    Use Python AST imports across v3 Agents and tests to include downstream
+    modules that import a modified `.py` file. Zero LLM cost.
+    """
+    expanded = list(changed_files)
+    changed_stems = {
+        Path(p).stem for p in changed_files if p.endswith(".py") and Path(p).stem != "__init__"
+    }
+    if not changed_stems:
+        return expanded
+
+    scan_dirs = [_HERE, _REPO_ROOT / "tests"]
+    for sdir in scan_dirs:
+        if not sdir.is_dir():
+            continue
+        for py_file in sdir.glob("*.py"):
+            src_text = py_file.read_text(encoding="utf-8", errors="ignore")
+            # Skip AST parsing large files that do not reference any modified module name
+            if not any(stem in src_text for stem in changed_stems):
+                continue
+            try:
+                tree = ast.parse(src_text)
+            except SyntaxError:
+                continue
+            imported_names = set()
+            for node in ast.walk(tree):
+                if isinstance(node, ast.Import):
+                    for alias in node.names:
+                        imported_names.update(alias.name.split("."))
+                elif isinstance(node, ast.ImportFrom) and node.module:
+                    imported_names.update(node.module.split("."))
+            if changed_stems.intersection(imported_names):
+                rel = py_file.relative_to(_REPO_ROOT).as_posix()
+                if rel not in expanded:
+                    expanded.append(rel)
+    return expanded
+
+
 def select_tests_for_commit(
     changed_files: Optional[List[str]] = None,
     commit_message: str = "",
@@ -110,15 +150,16 @@ def select_tests_for_commit(
     items_dir: Path | str = DEFAULT_ITEMS_DIR,
 ) -> Dict[str, Any]:
     """
-    Contextually select unit tests & shared-format items based on changed paths
-    and commit message keywords.
+    Contextually select unit tests & shared-format items based on changed paths,
+    AST import dependencies, and commit message keywords.
     """
     all_items = load_shared_items(items_dir)
     if run_all:
         chosen_items = all_items
         reason = "All items selected (--all flag)"
     else:
-        chosen_items = select_items_for_paths(all_items, changed_files=changed_files)
+        effective_paths = _expand_changed_paths_via_imports(changed_files) if changed_files else []
+        chosen_items = select_items_for_paths(all_items, changed_files=effective_paths)
         msg_lower = (commit_message or "").lower()
         existing_ids = {it["item_id"] for it in chosen_items}
 
@@ -146,7 +187,8 @@ def select_tests_for_commit(
                 existing_ids.add(it["item_id"])
 
         reason = (
-            f"Context-matched {len(chosen_items)} item(s) from {len(changed_files or [])} changed path(s)"
+            f"Context-matched {len(chosen_items)} item(s) from {len(changed_files or [])} changed path(s) "
+            f"({len(effective_paths)} incl. import dependents)"
             if changed_files
             else f"Defaulted to {len(chosen_items)} shared items (no explicit changed-file diff)"
         )

@@ -103,7 +103,18 @@ class TestRoutineChecks(unittest.TestCase):
             self.assertIsNotNone(comp)
             self.assertEqual(comp["before_label"], "claude_sonnet_4")
             self.assertEqual(comp["after_label"], "claude_sonnet_4_5")
+            self.assertEqual(comp["initiator_scope"], "real user + developer/tester")
+            # Sample JSONL has 5 interactive rows in claude_sonnet_4_5 (system test excluded by default)
+            self.assertEqual(comp["after"]["total_queries"], 5)
             self.assertGreater(comp["after"]["success_rate"], comp["before"]["success_rate"])
+
+    def test_ast_import_expansion_in_eval_agent(self):
+        import evaluation_agent
+        expanded = evaluation_agent._expand_changed_paths_via_imports(
+            ["Agents/v3/Agents/query_ledger.py"]
+        )
+        self.assertIn("Agents/v3/Agents/metrics_report.py", expanded)
+        self.assertIn("Agents/v3/Agents/evaluation_agent.py", expanded)
 
     def test_guides_present(self):
         dev_guide = REPO_ROOT / "docs" / "DEVELOPER_GUIDE.md"

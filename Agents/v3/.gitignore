@@ -22,6 +22,7 @@ Agents/downloads/
 Agents/climate_knowledge_graph.db
 Agents/query_ledger.db
 Agents/token_usage_log.csv
+*_json/
 
 # macOS
 .DS_Store

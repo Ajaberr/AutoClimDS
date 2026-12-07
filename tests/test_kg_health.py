@@ -102,6 +102,20 @@ class TestKGHealth(unittest.TestCase):
         kg_items = [i for i in items if i["category"] == "kg_health"]
         self.assertGreaterEqual(len(kg_items), 2)
 
+    def test_data_center_fallback_in_coverage(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            db_path = Path(tmp) / "dc_kg.db"
+            conn = sqlite3.connect(str(db_path))
+            kg_loader.ensure_schema(conn)
+            conn.execute(
+                "INSERT INTO stored_datasets (dataset_id, title, short_name, dataset_properties, links) VALUES (?, ?, ?, ?, ?)",
+                ("ds_dc_1", "NOAA OISST", "OISST", json.dumps({"data_center": "NOAA/NCEI"}), json.dumps([{"url": "https://ncei.noaa.gov"}])),
+            )
+            conn.commit()
+            conn.close()
+            cov = metrics_report.collect_kg_coverage(str(db_path))
+            self.assertEqual(cov["sources_covered"].get("NOAA/NCEI"), 1)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -307,10 +307,10 @@ python json_to_csvs.py \
 
 ```bash
 cd Agents/v3/Agents
-python load_new_datasets_to_sqlite.py
+python load_new_datasets_to_sqlite.py --from-s3   # pulls missing prebuilt JSONs from public S3
 python -m streamlit run app_new_streamlitv2.py --server.port=8501
 ```
-*(Automatically creates `stored_datasets` & `dataset_relationships` on fresh clones, loads FloodNet, FloodSimBench, MRMS, and US311 if their local JSONs exist, and normalizes `href` → `url` + `type`.)*
+*(Automatically creates `stored_datasets` & `dataset_relationships` on fresh clones, downloads missing v3 JSONs from public S3 when `--from-s3` is passed, normalizes `href` → `url` + `type`, logs a `kg_update` ledger check, and refreshes the metrics report.)*
 
 ---
 
@@ -553,6 +553,8 @@ Computes queries handled, success rate, response time (avg/median/p95), link rea
 ```bash
 python Agents/v3/Agents/metrics_report.py --compare-by run_tag --compare-a claude_sonnet_4 --compare-b claude_sonnet_4_5
 ```
+- By default, before/after comparisons scope to interactive queries (`real user` + `developer/tester`) so fast `system test` unit checks do not skew LLM latency (`--compare-initiators all` overrides this).
+- Probes live KG links concurrently (`--check-live-links`) and resolves `source` / `data_center` / `archive_center` metadata.
 - Outputs [`docs/reports/latest_metrics_report.md`](reports/latest_metrics_report.md) and `docs/reports/latest_metrics_report.json`.
 - Also runs automatically at the end of `load_new_datasets_to_sqlite.py` (KG updates) and in CI on commits/schedule.
 

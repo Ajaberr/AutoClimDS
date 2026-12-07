@@ -1375,10 +1375,15 @@ def admin_dashboard():
         else:
             all_ledger = _query_ledger.query_entries(limit=1000)
             available_tags = sorted({r.get("run_tag", "") for r in all_ledger if r.get("run_tag")})
-            rc1, rc2, rc3 = st.columns(3)
+            rc1, rc2, rc3, rc4 = st.columns(4)
             cmp_a = rc1.selectbox("Before Cohort (run_tag)", ["Auto"] + available_tags, key="rep_cmp_a")
             cmp_b = rc2.selectbox("After Cohort (run_tag)", ["Auto"] + available_tags, key="rep_cmp_b")
-            probe_live = rc3.checkbox("Probe Live KG Links (HTTP)", value=False, key="rep_probe_live")
+            cmp_init = rc3.selectbox(
+                "Comparison Scope",
+                ["interactive", "all", "real user", "developer/tester", "system test"],
+                key="rep_cmp_init",
+            )
+            probe_live = rc4.checkbox("Probe Live KG Links (HTTP)", value=False, key="rep_probe_live")
 
             if st.button("🔄 Generate Metrics Report Now", key="btn_gen_metrics_rep", type="primary"):
                 with st.spinner("Generating report from ledger & KG..."):
@@ -1387,6 +1392,7 @@ def admin_dashboard():
                         compare_by="run_tag",
                         compare_a=None if cmp_a == "Auto" else cmp_a,
                         compare_b=None if cmp_b == "Auto" else cmp_b,
+                        compare_initiators=cmp_init,
                     )
                     st.session_state["_latest_rep_md"] = rep_md
                     st.session_state["_latest_rep_json"] = json.dumps(rep_dict, indent=2, default=str)
@@ -1891,9 +1897,35 @@ with col_top_b2:
         time.sleep(0.3)
         st.rerun()
 
-for msg in st.session_state.messages:
+def _render_ledger_feedback_widget(eid: str, widget_suffix: str) -> None:
+    """Render compact feedback & ticket controls for a ledger-tracked assistant turn."""
+    if not _query_ledger or not eid:
+        return
+    with st.expander("📝 Rate Response / Open Issue Ticket", expanded=False):
+        fb_c1, fb_c2 = st.columns(2)
+        if fb_c1.button("👍 Helpful", key=f"fb_up_{widget_suffix}_{eid}", use_container_width=True):
+            _query_ledger.update_feedback(eid, user_feedback="thumbs_up", evaluation="pass")
+            st.toast("Thanks for your feedback!", icon="✅")
+        _fb_note = st.text_input(
+            "Optional comment (or describe issue to open a ticket):",
+            key=f"fb_note_{widget_suffix}_{eid}",
+        )
+        if fb_c2.button("👎 Report Issue / Open Ticket", key=f"fb_down_{widget_suffix}_{eid}", use_container_width=True):
+            _query_ledger.update_feedback(
+                eid,
+                user_feedback="thumbs_down",
+                ticket_status="open",
+                ticket_comment=_fb_note or "User reported issue via chat feedback.",
+                evaluation="partial",
+            )
+            st.toast("🎫 Issue ticket opened for developer review.", icon="🎫")
+
+
+for idx, msg in enumerate(st.session_state.messages):
     with st.chat_message(msg["role"]):
         st.markdown(msg["content"])
+        if msg.get("role") == "assistant" and msg.get("ledger_uuid"):
+            _render_ledger_feedback_widget(msg["ledger_uuid"], f"hist_{idx}")
 
 if prompt := st.chat_input("What is your research question?"):
     st.session_state.messages.append({"role": "user", "content": prompt})
@@ -1953,6 +1985,8 @@ if prompt := st.chat_input("What is your research question?"):
                 "content": output_text,
                 "ledger_uuid": _ledger_uuid,
             })
+            if _ledger_uuid:
+                _render_ledger_feedback_widget(_ledger_uuid, "current")
             
             # Save session snapshot after every assistant response so Admin can inspect it
             save_session_snapshot()
@@ -1991,23 +2025,6 @@ if prompt := st.chat_input("What is your research question?"):
                 "content": error_msg,
                 "ledger_uuid": _ledger_uuid,
             })
+            if _ledger_uuid:
+                _render_ledger_feedback_widget(_ledger_uuid, "current_err")
             save_session_snapshot()
-
-# --- Inline Feedback / Ticket Capture for Latest Response ---
-_latest_eid = st.session_state.get("last_ledger_entry_uuid")
-if _query_ledger and _latest_eid:
-    with st.expander("📝 Rate Latest Response / Open Issue Ticket", expanded=False):
-        fb_c1, fb_c2 = st.columns(2)
-        if fb_c1.button("👍 Helpful", key=f"fb_up_{_latest_eid}", use_container_width=True):
-            _query_ledger.update_feedback(_latest_eid, user_feedback="thumbs_up", evaluation="pass")
-            st.toast("Thanks for your feedback!", icon="✅")
-        _fb_note = st.text_input("Optional comment (or describe issue to open a ticket):", key=f"fb_note_{_latest_eid}")
-        if fb_c2.button("👎 Report Issue / Open Ticket", key=f"fb_down_{_latest_eid}", use_container_width=True):
-            _query_ledger.update_feedback(
-                _latest_eid,
-                user_feedback="thumbs_down",
-                ticket_status="open",
-                ticket_comment=_fb_note or "User reported issue via chat feedback.",
-                evaluation="partial",
-            )
-            st.toast("🎫 Issue ticket opened for developer review.", icon="🎫")
