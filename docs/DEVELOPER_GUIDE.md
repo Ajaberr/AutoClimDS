@@ -137,6 +137,8 @@ Copy `Agents/v3/Agents/env_example` to `Agents/v3/Agents/.env` and fill in your 
 | `NOAA_CDO_TOKEN`, `NOAA_CDO_EMAIL` | NOAA CDO / `NOAADataAPI.py` | Token from `ncdc.noaa.gov/cdo-web/token` |
 | `CDSAPI_URL`, `CDSAPI_KEY` | ERA5 Downloads | `https://cds.climate.copernicus.eu/api` |
 | `SOCRATA_APP_TOKEN`, `MAPBOX_ACCESS_TOKEN` | Optional API Limits / Geocoding | Prevents 311 throttling; Mapbox fallback in `NasaDataAPI.py` |
+| `AUTO_CLIM_DATA_DIR`, `AUTOCLIMDS_LEDGER_DB` | Persistent Runtime & Ledger Storage | Defaults to `.` locally; set `/mnt/efs/data` on ECS so sessions, logs, `query_ledger.db`, and `reports/` persist |
+| `AUTOCLIMDS_RUN_TAG` | Before/After Metrics Cohort Tag | Optional tag (e.g., `prod_sonnet_4_5`, `kg_v3`) stamped onto ledger rows for A/B comparisons |
 
 ### 2.3 Public S3 Data Bucket (`s3://autoclimds-simulation-kg/`)
 Large JSONs, ML predictions, and ~3 GB of Neptune CSVs are hosted on S3 instead of Git (`https://autoclimds-simulation-kg.s3.us-east-2.amazonaws.com/`). Anyone can **read** via public HTTPS; **writing** requires lab AWS IAM credentials.
@@ -176,7 +178,7 @@ aws s3 cp s3://autoclimds-simulation-kg/NOAAData/noaa_nasa_enhanced_multi_query.
 | **Neptune Analytics** | Configured via `GRAPH_ID` (`g-...`) | Cloud OpenCypher + 384-d vector index |
 | **ECS Cluster / Task** | `AutoClimDS-Cluster` / `AutoClimDS-Task` | Containerized Streamlit deployment (`aws_deployment_guide.md`) |
 | **ECR Repository** | `682033467946.dkr.ecr.us-east-2.amazonaws.com/autoclimds` | Docker images built from `Agents/v3/Dockerfile` |
-| **EFS Storage** | `AutoclimDS-Storage` (`/mnt/efs/data`) | Persistent storage for sessions, downloads, SQLite DB |
+| **EFS Storage** | `AutoclimDS-Storage` (`/mnt/efs/data`) | Persistent storage for sessions, downloads, SQLite DB, `query_ledger.db`, and `reports/` |
 
 ---
 
@@ -534,7 +536,7 @@ cd Agents/v3/Agents && python simulation_kg_agent.py
 ## 10. Query-Level Ledger, Metrics Report & Evaluation Suite
 
 ### 10.1 Query-Level Ledger (`Agents/v3/Agents/query_ledger.py`)
-Every chat interaction (`app_new_streamlitv2.py`), KG update (`load_new_datasets_to_sqlite.py`), and automated test (`evaluation_agent.py`) logs to SQLite (`Agents/v3/Agents/query_ledger.db`, overrideable via `AUTOCLIMDS_LEDGER_DB`):
+Every chat interaction (`app_new_streamlitv2.py`), KG update (`load_new_datasets_to_sqlite.py`), and automated test (`evaluation_agent.py`) logs to SQLite (`AUTOCLIMDS_LEDGER_DB`, else `$AUTO_CLIM_DATA_DIR/query_ledger.db`, else `Agents/v3/Agents/query_ledger.db`):
 
 - **Captured fields:** `query`, `response`, `validation_items_shown`, `evaluation`, `user_feedback`, `ticket_status` (`none` | `open` | `closed`), `ticket_comment`, `initiator` (`developer/tester` | `system test` | `real user`), `source`, `model_id`, `run_tag`, `commit_sha`, `response_time_sec`, `success`, `links_checked`, `links_reachable`.
 - **Seed & filter from CLI:**
@@ -566,3 +568,11 @@ python Agents/v3/Agents/metrics_report.py --compare-by run_tag --compare-a claud
   python Agents/v3/Agents/evaluation_agent.py --commit HEAD --run-tag v3_eval
   ```
 - **Automated Schedule & Commit CI:** [`.github/workflows/eval_and_metrics.yml`](../.github/workflows/eval_and_metrics.yml) runs on every `push`/`pull_request` and daily at `06:00 UTC`.
+
+### 10.4 AWS ECS / Docker Deployment Notes
+- **No `Dockerfile` or IAM changes required:** `Agents/v3/Dockerfile` runs `COPY Agents/ ./Agents/`, bundling `app_new_streamlitv2.py`, `query_ledger.py`, `metrics_report.py`, `evaluation_agent.py`, `sample_query_ledger.jsonl`, and `load_new_datasets_to_sqlite.py` with dependencies already present in `requirements.txt`.
+- **Redeploy ECS to pick up UI/ledger changes:** Rebuild the image from `Agents/v3/`, push to ECR (`682033467946.dkr.ecr.us-east-2.amazonaws.com/autoclimds`), and force a new deployment on `AutoClimDS-Cluster` / `AutoClimDS-Task`.
+- **Container persistence & report path fallback:**
+  - Inside Docker (`/app/Agents`), repo-root `docs/` is not mounted, so `metrics_report.py` automatically writes reports to `$AUTO_CLIM_DATA_DIR/reports/` (or `/app/Agents/reports/`) instead of failing on `docs/reports/`.
+  - Ensure `AUTO_CLIM_DATA_DIR=/mnt/efs/data` (backed by `AutoclimDS-Storage` EFS) is set in the ECS Task Definition so `query_ledger.db`, sessions, `token_usage_log.csv`, and generated reports survive container restarts.
+  - Optionally set `AUTOCLIMDS_RUN_TAG` in the ECS Task Definition to label production deployments for before/after comparisons.
