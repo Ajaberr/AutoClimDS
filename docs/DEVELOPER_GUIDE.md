@@ -1,8 +1,8 @@
-# AutoClimDS Knowledge Graph (KG) Handoff Runbook
+# AutoClimDS Developer Guide
 
-> **Audience:** Incoming graduate researcher / developer taking over AutoClimDS.  
-> **Goal:** Run, update, extend, and validate the AutoClimDS Knowledge Graph without prior context.  
-> **Active Branch / Codebase:** Branch `v3` (`NasaCMRData/`, `CMIP6Data/`, `ERA5Data/`, `ML Model/`, `KGNeptune/` + `Agents/v3/`).
+> **Audience:** Incoming graduate researcher / developer taking over AutoClimDS (end-user instructions live separately in **[`docs/USER_GUIDE.md`](USER_GUIDE.md)**).  
+> **Goal:** Run, update, extend, evaluate, and validate the AutoClimDS Knowledge Graph and agent suite without prior context.  
+> **Active Branch / Codebase:** Branch `v3` (`NasaCMRData/`, `CMIP6Data/`, `ERA5Data/`, `ML Model/`, `KGNeptune/`, `tests/`, `.github/workflows/` + `Agents/v3/`).
 
 ---
 
@@ -46,6 +46,7 @@ Think of AutoClimDS as a climate research assistant backed by **two memory books
 7. [Component Status Table](#7-component-status-table)
 8. [Important Gotchas & Troubleshooting](#8-important-gotchas--troubleshooting)
 9. [Known Issues & Half-Finished Work](#9-known-issues--half-finished-work)
+10. [Query-Level Ledger, Metrics Report & Evaluation Suite](#10-query-level-ledger-metrics-report--evaluation-suite)
 
 ---
 
@@ -496,8 +497,11 @@ cd Agents/v3/Agents && python simulation_kg_agent.py
 | **ClimateBERT CESM Variable Mapper (`ML Model/train.py`, `predict_cmr.py`)** | **Done** | Fine-tuned `climatebert/distilroberta-base-climate-f` maps datasets to CESM variables (`cmr_dataset_predictions.csv` on S3); `predict_cmr.py` falls back cleanly to CPU if CUDA fails, though it reads local S3-bootstrapped JSONs. |
 | **OpenCypher CSV & Vector Builder (`KGNeptune/json_to_csvs.py` & `Agents/v3/KGNeptune/json_to_csvs.py`)** | **Done** | Both copies are synced; writes Neptune OpenCypher CSVs + 384-d `BAAI/bge-small-en-v1.5` `embedding:vector` columns (all queued nodes flushed before CSV write), supports `--input` local/S3 runs, and uploads full builds to `neptune_csvs/`. |
 | **AWS Neptune Analytics Cloud KG (`knowledge_graph_agent_bedrock.py`, `nasa_cmr_data_acquisition_agent_V1.py`)** | **Done** | SigV4 OpenCypher + `topKByEmbedding` vector search across ~1.48M nodes & `Link` traversal (`hasLink`) on AWS Neptune (`GRAPH_ID`) using Bedrock Claude Sonnet 4.5 (`temperature=0.1`) and strict `urlparse` URL checks. |
-| **Multi-Agent Orchestrator & Web UI (`climate_research_orchestrator_new_V1.py`, `app_new_streamlitv2.py`)** | **Done** | Routes queries across NASA CMR, Simulation KG/Data, FloodNet, FloodSimBench, MRMS, US 311, OpenFEMA, Semantic Scholar, Verification, Comparison, and sandboxed code execution. |
-| **Local SQLite Registry & Loader (`climate_knowledge_graph.db`, `load_new_datasets_to_sqlite.py`)** | **Partial** | Auto-creates SQLite schema, normalizes `href` → `url` + `type`, and loads FloodNet, FloodSimBench, MRMS, and US311 locally; **however**, serves only as a queried-dataset cache + v3 registry and does **not** hold the ~106K NASA/NOAA vector index locally. |
+| **Multi-Agent Orchestrator & Web UI (`climate_research_orchestrator_new_V1.py`, `app_new_streamlitv2.py`)** | **Done** | Routes queries across NASA CMR, Simulation KG/Data, FloodNet, FloodSimBench, MRMS, US 311, OpenFEMA, Semantic Scholar, Verification, Comparison, and sandboxed code execution; logs per-query telemetry & feedback tickets to `query_ledger.db`. |
+| **Query-Level Ledger & Ticket Triage (`query_ledger.py`, `sample_query_ledger.jsonl`)** | **Done** | SQLite ledger (`query_ledger.db`) logs every query, response, `validation_items_shown`, evaluation, user feedback (`open`/`closed` tickets), latency, source, and `initiator` (`developer/tester`, `system test`, `real user`), filterable in CLI and Admin Tab 6. |
+| **System Metrics & Performance Report (`metrics_report.py`, `.github/workflows/eval_and_metrics.yml`)** | **Done** | Generates `docs/reports/latest_metrics_report.md` & `.json` from ledger + KG coverage + link reachability checks with before/after model/tag comparisons; runs on KG updates, commits/PRs, and daily schedule. |
+| **Evaluation Agent & Unit-Test Library (`evaluation_agent.py`, `tests/`, `tests/shared_item_format.py`)** | **Done** | Shared JSON item format (`tests/items/core_eval_items.json`) + `unittest` suite covering KG health, unavailable NASA/NOAA edge cases, routine checks, and speed budgets; `evaluation_agent.py` context-selects tests from git commits and writes `system test` records to the ledger. |
+| **Local SQLite Registry & Loader (`climate_knowledge_graph.db`, `load_new_datasets_to_sqlite.py`)** | **Done (Local v3 Scope)** | Auto-creates SQLite schema, normalizes `href` → `url` + `type`, loads FloodNet, FloodSimBench, MRMS, and US311 locally, logs `system test` update status to the ledger, and refreshes the metrics report; cloud ~106K NASA/NOAA vector index remains on Neptune. |
 | **Simulation KG & ESGF/CDS Loaders (`simulation_kg_agent.py`, `ERA5Data/era5_scraper.py`, `CMIP6Data/cmip6_meta_resolver.py`)** | **Partial** | Live CDS/STAC scraper for ERA5 and local SQLite `simulation_datasets` search/validation run offline without Neptune; **however**, CMIP6 relies on pre-built `220514_CMIP6_metaData_restartedInd-24949000.json` snapshot (no full-catalog ESGF scraper) and expects local `ERA5Meta/` + `CMIP6Meta/`. |
 | **Streamlit Auth & Repo Cleanup (`user_config.json`, `Agents/v2_Deployment/`)** | **Partial** | Salted PBKDF2-HMAC-SHA256 (600k iterations) + allowlist auth exists in `app_new_streamlitv2.py` (clear legacy raw SHA-256 `password_hash` entries in `user_config.json` on upgrade), but ships with `ADMIN_DEFAULT_PASS = "admin123"`, pre-populated emails, and legacy duplicate folders (`v2_Deployment/`, non-V1 files). |
 | **Lightweight JSONL Crawler (`Agents/v3/Agents/knowledge_graph_crawler.py`)** | **Prototype / Unwired** | Standalone demo script harvesting 10 sample ESGF/NASA CMR records to `raw_graph_data.jsonl`; not wired into `json_to_csvs.py` or `climate_knowledge_graph.db`. |
@@ -524,3 +528,41 @@ cd Agents/v3/Agents && python simulation_kg_agent.py
 2. **Duplicated Folders & Slow Similarity Loop:** `KGNeptune/`, `NasaCMRData/`, and `ML Model/` are duplicated under `Agents/v3/`; also `create_cesm_similarity_relationships` runs pairwise `SequenceMatcher` over ~2,245 CESM variables (~2.5M comparisons), adding a few minutes even to small `--input` test runs, and full S3 runs auto-upload to `neptune_csvs/` without requiring `--upload-s3`.
 3. **No Full-Catalog CMIP6 Scraper / S3 Fallback in `predict_cmr.py`:** `CMIP6Data/cmip6_meta_resolver.py` queries against the existing S3 CMIP6 metadata snapshot rather than scraping 100K+ datasets from ESGF, and `ML Model/predict_cmr.py` reads local S3-bootstrapped files only.
 4. **Unwired Prototype & Repo Hygiene:** `knowledge_graph_crawler.py` is an unwired 10-record demo; legacy `Agents/v2_Deployment/` and non-V1 files remain in `v3`; `climate_research_orchestrator_new_V1.py` routes Neptune discovery through `nasa_cmr_data_acquisition_agent_V1.py` instead of `knowledge_graph_agent_bedrock.py`; and `app_new_streamlitv2.py` ships with `ADMIN_DEFAULT_PASS = "admin123"`.
+
+---
+
+## 10. Query-Level Ledger, Metrics Report & Evaluation Suite
+
+### 10.1 Query-Level Ledger (`Agents/v3/Agents/query_ledger.py`)
+Every chat interaction (`app_new_streamlitv2.py`), KG update (`load_new_datasets_to_sqlite.py`), and automated test (`evaluation_agent.py`) logs to SQLite (`Agents/v3/Agents/query_ledger.db`, overrideable via `AUTOCLIMDS_LEDGER_DB`):
+
+- **Captured fields:** `query`, `response`, `validation_items_shown`, `evaluation`, `user_feedback`, `ticket_status` (`none` | `open` | `closed`), `ticket_comment`, `initiator` (`developer/tester` | `system test` | `real user`), `source`, `model_id`, `run_tag`, `commit_sha`, `response_time_sec`, `success`, `links_checked`, `links_reachable`.
+- **Seed & filter from CLI:**
+  ```bash
+  python Agents/v3/Agents/query_ledger.py --seed Agents/v3/Agents/sample_query_ledger.jsonl
+  python Agents/v3/Agents/query_ledger.py --initiator "real user" --source FEMA --list
+  python Agents/v3/Agents/query_ledger.py --ticket-status open --summary
+  ```
+- **Admin UI:** In `app_new_streamlitv2.py` Admin Portal, open **📋 Query Ledger & Tickets** to filter by initiator/source/ticket status and close resolved tickets.
+
+### 10.2 System Metrics & Performance Report (`Agents/v3/Agents/metrics_report.py`)
+Computes queries handled, success rate, response time (avg/median/p95), link reachability, KG coverage, open/closed tickets, and **before/after comparisons** (e.g., comparing models or KG updates):
+
+```bash
+python Agents/v3/Agents/metrics_report.py --compare-by run_tag --compare-a claude_sonnet_4 --compare-b claude_sonnet_4_5
+```
+- Outputs [`docs/reports/latest_metrics_report.md`](reports/latest_metrics_report.md) and `docs/reports/latest_metrics_report.json`.
+- Also runs automatically at the end of `load_new_datasets_to_sqlite.py` (KG updates) and in CI on commits/schedule.
+
+### 10.3 Evaluation Agent & Shared Unit-Test Library (`evaluation_agent.py` & `tests/`)
+- **Shared Item Format (with Ray):** Defined in [`tests/shared_item_format.py`](../tests/shared_item_format.py) and instantiated in [`tests/items/core_eval_items.json`](../tests/items/core_eval_items.json). Required keys: `item_id`, `title`, `category` (`kg_health`, `edge_case`, `routine`, `speed`), `source`, `query`, `expected`, `validation_rules`, `max_latency_sec`.
+- **Unit-test modules:** `tests/test_kg_health.py`, `tests/test_edge_cases_unavailable_nodes.py` (mocked NASA/NOAA outages), `tests/test_routine_checks.py`, and `tests/test_speed_and_perf.py`.
+- **Run full test library:**
+  ```bash
+  python -m unittest discover -s tests -v
+  ```
+- **Run context-aware Evaluation Agent on a commit** (selects tests from changed files/commit message and writes `system test` records into the ledger):
+  ```bash
+  python Agents/v3/Agents/evaluation_agent.py --commit HEAD --run-tag v3_eval
+  ```
+- **Automated Schedule & Commit CI:** [`.github/workflows/eval_and_metrics.yml`](../.github/workflows/eval_and_metrics.yml) runs on every `push`/`pull_request` and daily at `06:00 UTC`.

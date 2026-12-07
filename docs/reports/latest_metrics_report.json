@@ -1,0 +1,498 @@
+{
+  "generated_at": "2026-12-07T21:38:03Z",
+  "commit_sha": "1aa9374",
+  "ledger_db_path": "C:\\Users\\ayon-\\Desktop\\AutoClimDS1\\autoclimds\\Agents\\v3\\Agents\\query_ledger.db",
+  "ledger_metrics": {
+    "total_queries": 26,
+    "success_count": 25,
+    "success_rate": 96.15,
+    "avg_response_time_sec": 4.41,
+    "median_response_time_sec": 1.806,
+    "p95_response_time_sec": 12.1,
+    "by_initiator": {
+      "system test": 13,
+      "developer/tester": 6,
+      "real user": 7
+    },
+    "by_source": {
+      "KG_Health": 5,
+      "Ledger": 3,
+      "General": 1,
+      "NOAA": 3,
+      "NASA_CMR": 4,
+      "US311": 2,
+      "ERA5": 2,
+      "FEMA": 2,
+      "FloodSimBench": 1,
+      "MRMS": 1,
+      "FloodNet": 1,
+      "CMIP6": 1
+    },
+    "tickets_open": 2,
+    "tickets_closed": 2,
+    "links_checked": 38,
+    "links_reachable": 34,
+    "link_reachability_pct": 89.47,
+    "eval_counts": {
+      "pass": 24,
+      "partial": 1,
+      "fail": 1,
+      "pending_review": 0
+    },
+    "eval_pass_rate_pct": 92.31
+  },
+  "by_source_detail": {
+    "CMIP6": {
+      "total_queries": 1,
+      "success_count": 0,
+      "success_rate": 0.0,
+      "avg_response_time_sec": 15.2,
+      "median_response_time_sec": 15.2,
+      "p95_response_time_sec": 15.2,
+      "by_initiator": {
+        "real user": 1
+      },
+      "by_source": {
+        "CMIP6": 1
+      },
+      "tickets_open": 1,
+      "tickets_closed": 0,
+      "links_checked": 2,
+      "links_reachable": 1,
+      "link_reachability_pct": 50.0,
+      "eval_counts": {
+        "pass": 0,
+        "partial": 0,
+        "fail": 1,
+        "pending_review": 0
+      },
+      "eval_pass_rate_pct": 0.0
+    },
+    "ERA5": {
+      "total_queries": 2,
+      "success_count": 2,
+      "success_rate": 100.0,
+      "avg_response_time_sec": 15.505,
+      "median_response_time_sec": 15.505,
+      "p95_response_time_sec": 12.1,
+      "by_initiator": {
+        "real user": 2
+      },
+      "by_source": {
+        "ERA5": 2
+      },
+      "tickets_open": 0,
+      "tickets_closed": 0,
+      "links_checked": 2,
+      "links_reachable": 2,
+      "link_reachability_pct": 100.0,
+      "eval_counts": {
+        "pass": 2,
+        "partial": 0,
+        "fail": 0,
+        "pending_review": 0
+      },
+      "eval_pass_rate_pct": 100.0
+    },
+    "FEMA": {
+      "total_queries": 2,
+      "success_count": 2,
+      "success_rate": 100.0,
+      "avg_response_time_sec": 5.685,
+      "median_response_time_sec": 5.685,
+      "p95_response_time_sec": 4.95,
+      "by_initiator": {
+        "developer/tester": 1,
+        "real user": 1
+      },
+      "by_source": {
+        "FEMA": 2
+      },
+      "tickets_open": 0,
+      "tickets_closed": 0,
+      "links_checked": 4,
+      "links_reachable": 4,
+      "link_reachability_pct": 100.0,
+      "eval_counts": {
+        "pass": 2,
+        "partial": 0,
+        "fail": 0,
+        "pending_review": 0
+      },
+      "eval_pass_rate_pct": 100.0
+    },
+    "FloodNet": {
+      "total_queries": 1,
+      "success_count": 1,
+      "success_rate": 100.0,
+      "avg_response_time_sec": 7.88,
+      "median_response_time_sec": 7.88,
+      "p95_response_time_sec": 7.88,
+      "by_initiator": {
+        "developer/tester": 1
+      },
+      "by_source": {
+        "FloodNet": 1
+      },
+      "tickets_open": 0,
+      "tickets_closed": 1,
+      "links_checked": 2,
+      "links_reachable": 2,
+      "link_reachability_pct": 100.0,
+      "eval_counts": {
+        "pass": 1,
+        "partial": 0,
+        "fail": 0,
+        "pending_review": 0
+      },
+      "eval_pass_rate_pct": 100.0
+    },
+    "FloodSimBench": {
+      "total_queries": 1,
+      "success_count": 1,
+      "success_rate": 100.0,
+      "avg_response_time_sec": 5.9,
+      "median_response_time_sec": 5.9,
+      "p95_response_time_sec": 5.9,
+      "by_initiator": {
+        "developer/tester": 1
+      },
+      "by_source": {
+        "FloodSimBench": 1
+      },
+      "tickets_open": 0,
+      "tickets_closed": 0,
+      "links_checked": 2,
+      "links_reachable": 2,
+      "link_reachability_pct": 100.0,
+      "eval_counts": {
+        "pass": 1,
+        "partial": 0,
+        "fail": 0,
+        "pending_review": 0
+      },
+      "eval_pass_rate_pct": 100.0
+    },
+    "General": {
+      "total_queries": 1,
+      "success_count": 1,
+      "success_rate": 100.0,
+      "avg_response_time_sec": 0.001,
+      "median_response_time_sec": 0.001,
+      "p95_response_time_sec": 0.001,
+      "by_initiator": {
+        "system test": 1
+      },
+      "by_source": {
+        "General": 1
+      },
+      "tickets_open": 0,
+      "tickets_closed": 0,
+      "links_checked": 0,
+      "links_reachable": 0,
+      "link_reachability_pct": 0.0,
+      "eval_counts": {
+        "pass": 1,
+        "partial": 0,
+        "fail": 0,
+        "pending_review": 0
+      },
+      "eval_pass_rate_pct": 100.0
+    },
+    "KG_Health": {
+      "total_queries": 5,
+      "success_count": 5,
+      "success_rate": 100.0,
+      "avg_response_time_sec": 0.033,
+      "median_response_time_sec": 0.009,
+      "p95_response_time_sec": 0.015,
+      "by_initiator": {
+        "system test": 5
+      },
+      "by_source": {
+        "KG_Health": 5
+      },
+      "tickets_open": 0,
+      "tickets_closed": 0,
+      "links_checked": 7,
+      "links_reachable": 7,
+      "link_reachability_pct": 100.0,
+      "eval_counts": {
+        "pass": 5,
+        "partial": 0,
+        "fail": 0,
+        "pending_review": 0
+      },
+      "eval_pass_rate_pct": 100.0
+    },
+    "Ledger": {
+      "total_queries": 3,
+      "success_count": 3,
+      "success_rate": 100.0,
+      "avg_response_time_sec": 0.103,
+      "median_response_time_sec": 0.091,
+      "p95_response_time_sec": 0.091,
+      "by_initiator": {
+        "system test": 3
+      },
+      "by_source": {
+        "Ledger": 3
+      },
+      "tickets_open": 0,
+      "tickets_closed": 0,
+      "links_checked": 0,
+      "links_reachable": 0,
+      "link_reachability_pct": 0.0,
+      "eval_counts": {
+        "pass": 3,
+        "partial": 0,
+        "fail": 0,
+        "pending_review": 0
+      },
+      "eval_pass_rate_pct": 100.0
+    },
+    "MRMS": {
+      "total_queries": 1,
+      "success_count": 1,
+      "success_rate": 100.0,
+      "avg_response_time_sec": 6.95,
+      "median_response_time_sec": 6.95,
+      "p95_response_time_sec": 6.95,
+      "by_initiator": {
+        "developer/tester": 1
+      },
+      "by_source": {
+        "MRMS": 1
+      },
+      "tickets_open": 0,
+      "tickets_closed": 0,
+      "links_checked": 3,
+      "links_reachable": 3,
+      "link_reachability_pct": 100.0,
+      "eval_counts": {
+        "pass": 1,
+        "partial": 0,
+        "fail": 0,
+        "pending_review": 0
+      },
+      "eval_pass_rate_pct": 100.0
+    },
+    "NASA_CMR": {
+      "total_queries": 4,
+      "success_count": 4,
+      "success_rate": 100.0,
+      "avg_response_time_sec": 4.521,
+      "median_response_time_sec": 3.127,
+      "p95_response_time_sec": 6.12,
+      "by_initiator": {
+        "system test": 2,
+        "real user": 2
+      },
+      "by_source": {
+        "NASA_CMR": 4
+      },
+      "tickets_open": 1,
+      "tickets_closed": 0,
+      "links_checked": 9,
+      "links_reachable": 7,
+      "link_reachability_pct": 77.78,
+      "eval_counts": {
+        "pass": 3,
+        "partial": 1,
+        "fail": 0,
+        "pending_review": 0
+      },
+      "eval_pass_rate_pct": 75.0
+    },
+    "NOAA": {
+      "total_queries": 3,
+      "success_count": 3,
+      "success_rate": 100.0,
+      "avg_response_time_sec": 1.977,
+      "median_response_time_sec": 0.09,
+      "p95_response_time_sec": 0.09,
+      "by_initiator": {
+        "system test": 2,
+        "real user": 1
+      },
+      "by_source": {
+        "NOAA": 3
+      },
+      "tickets_open": 0,
+      "tickets_closed": 0,
+      "links_checked": 6,
+      "links_reachable": 5,
+      "link_reachability_pct": 83.33,
+      "eval_counts": {
+        "pass": 3,
+        "partial": 0,
+        "fail": 0,
+        "pending_review": 0
+      },
+      "eval_pass_rate_pct": 100.0
+    },
+    "US311": {
+      "total_queries": 2,
+      "success_count": 2,
+      "success_rate": 100.0,
+      "avg_response_time_sec": 5.925,
+      "median_response_time_sec": 5.925,
+      "p95_response_time_sec": 3.45,
+      "by_initiator": {
+        "developer/tester": 2
+      },
+      "by_source": {
+        "US311": 2
+      },
+      "tickets_open": 0,
+      "tickets_closed": 1,
+      "links_checked": 1,
+      "links_reachable": 1,
+      "link_reachability_pct": 100.0,
+      "eval_counts": {
+        "pass": 2,
+        "partial": 0,
+        "fail": 0,
+        "pending_review": 0
+      },
+      "eval_pass_rate_pct": 100.0
+    }
+  },
+  "kg_coverage": {
+    "kg_db_path": "C:\\Users\\ayon-\\Desktop\\AutoClimDS1\\autoclimds\\Agents\\v3\\Agents\\climate_knowledge_graph.db",
+    "kg_db_exists": true,
+    "stored_datasets": 7,
+    "dataset_relationships": 107,
+    "simulation_datasets": 0,
+    "datasets_with_links": 7,
+    "dataset_link_coverage_pct": 100.0,
+    "sources_covered": {
+      "unknown": 7
+    },
+    "neptune_graph_id_configured": false
+  },
+  "live_link_probe": {
+    "live_links_checked": 5,
+    "live_links_reachable": 0,
+    "live_link_reachability_pct": 0.0,
+    "details": [
+      {
+        "dataset_id": "dataset_c5ca9c4b_503b_4efc_849c_d2a498cdca19_36191",
+        "url": "https://www.ncei.noaa.gov/archive/accession/oas/284458",
+        "status_code": null,
+        "reachable": false,
+        "error": "ReadTimeout"
+      },
+      {
+        "dataset_id": "dataset_c5ca9c4b_503b_4efc_849c_d2a498cdca19_36191",
+        "url": "https://www.ncei.noaa.gov/archive/accession/0284458",
+        "status_code": null,
+        "reachable": false,
+        "error": "ReadTimeout"
+      },
+      {
+        "dataset_id": "dataset_d9589587_082b_4e24_b181_ff5f9ca7396a_36176",
+        "url": "https://www.ncei.noaa.gov/contact",
+        "status_code": null,
+        "reachable": false,
+        "error": "ConnectionError"
+      },
+      {
+        "dataset_id": "dataset_d9589587_082b_4e24_b181_ff5f9ca7396a_36176",
+        "url": "https://www.ncei.noaa.gov/archive/accession/download/281058",
+        "status_code": null,
+        "reachable": false,
+        "error": "ReadTimeout"
+      },
+      {
+        "dataset_id": "dataset_d709d4bb_98c0_4421_83e7_e961d21fddf1_36271",
+        "url": "https://www.ncei.noaa.gov/archive/accession/GHRSST-AVHRR_OI-NCEI-L4-GLOB",
+        "status_code": null,
+        "reachable": false,
+        "error": "ReadTimeout"
+      }
+    ]
+  },
+  "before_after_comparison": {
+    "compare_by": "run_tag",
+    "before_label": "claude_sonnet_4",
+    "after_label": "claude_sonnet_4_5",
+    "before": {
+      "total_queries": 8,
+      "success_count": 7,
+      "success_rate": 87.5,
+      "avg_response_time_sec": 10.176,
+      "median_response_time_sec": 8.14,
+      "p95_response_time_sec": 15.2,
+      "by_initiator": {
+        "developer/tester": 4,
+        "real user": 4
+      },
+      "by_source": {
+        "FloodSimBench": 1,
+        "US311": 1,
+        "MRMS": 1,
+        "FloodNet": 1,
+        "CMIP6": 1,
+        "NASA_CMR": 1,
+        "ERA5": 1,
+        "FEMA": 1
+      },
+      "tickets_open": 2,
+      "tickets_closed": 2,
+      "links_checked": 17,
+      "links_reachable": 15,
+      "link_reachability_pct": 88.24,
+      "eval_counts": {
+        "pass": 6,
+        "partial": 1,
+        "fail": 1,
+        "pending_review": 0
+      },
+      "eval_pass_rate_pct": 75.0
+    },
+    "after": {
+      "total_queries": 17,
+      "success_count": 17,
+      "success_rate": 100.0,
+      "avg_response_time_sec": 1.955,
+      "median_response_time_sec": 0.091,
+      "p95_response_time_sec": 6.12,
+      "by_initiator": {
+        "system test": 12,
+        "developer/tester": 2,
+        "real user": 3
+      },
+      "by_source": {
+        "KG_Health": 4,
+        "Ledger": 3,
+        "General": 1,
+        "NOAA": 3,
+        "NASA_CMR": 3,
+        "US311": 1,
+        "ERA5": 1,
+        "FEMA": 1
+      },
+      "tickets_open": 0,
+      "tickets_closed": 0,
+      "links_checked": 21,
+      "links_reachable": 19,
+      "link_reachability_pct": 90.48,
+      "eval_counts": {
+        "pass": 17,
+        "partial": 0,
+        "fail": 0,
+        "pending_review": 0
+      },
+      "eval_pass_rate_pct": 100.0
+    },
+    "deltas": {
+      "queries": 9,
+      "success_rate_pp": 12.5,
+      "avg_response_time_sec": -8.221,
+      "link_reachability_pp": 2.24,
+      "eval_pass_rate_pp": 25.0
+    }
+  },
+  "baseline_diff": null
+}

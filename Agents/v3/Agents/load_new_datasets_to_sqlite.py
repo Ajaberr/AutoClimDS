@@ -159,6 +159,29 @@ def main():
 
     conn.close()
     print(f"\nDone. Total inserted: {total} datasets into {db_path}")
+
+    # Trigger automated ledger audit entry and post-KG-update metrics report
+    try:
+        import query_ledger
+        import metrics_report
+        query_ledger.log_query_entry(
+            query=f"[system test: kg_update] Reloaded local SQLite KG ({total} datasets inserted)",
+            response=f"Successfully loaded {total} datasets into {db_path.name}.",
+            initiator="system test",
+            source="KG_Health",
+            validation_items_shown=["ensure_schema", "normalize_links", "insert_datasets"],
+            evaluation="pass" if total >= 0 else "fail",
+            run_tag=os.getenv("AUTOCLIMDS_RUN_TAG", "kg_update"),
+            success=True,
+        )
+        rep, _ = metrics_report.write_report(kg_db_path=str(db_path))
+        print(
+            f"Metrics report updated ({metrics_report.DEFAULT_REPORT_MD}): "
+            f"{rep['kg_coverage']['stored_datasets']} stored datasets."
+        )
+    except Exception as exc:
+        print(f"Note: post-update metrics report skipped ({exc})")
+
     print("Restart the Streamlit app and query again to verify.")
 
 

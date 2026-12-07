@@ -1,0 +1,202 @@
+{
+  "schema_version": "1.0",
+  "owner": "AutoClimDS / Ray Shared Format",
+  "items": [
+    {
+      "item_id": "kg_001",
+      "title": "SQLite KG tables present and dataset links normalized",
+      "category": "kg_health",
+      "source": "KG_Health",
+      "query": "Verify stored_datasets, dataset_relationships, and normalized url/href/type link routes in SQLite KG.",
+      "expected": {
+        "success": true,
+        "required_tables": ["stored_datasets", "dataset_relationships", "simulation_datasets"],
+        "min_datasets": 1
+      },
+      "validation_rules": ["schema_tables_present", "links_have_url_and_type"],
+      "max_latency_sec": 2.0,
+      "tags": ["kg", "sqlite", "smoke"],
+      "affected_paths": [
+        "Agents/v3/Agents/load_new_datasets_to_sqlite.py",
+        "Agents/v3/KGNeptune/json_to_csvs.py",
+        "KGNeptune/json_to_csvs.py",
+        "docs/DEVELOPER_GUIDE.md"
+      ],
+      "unittest_target": "tests.test_kg_health.TestKGHealth.test_existing_or_fresh_kg_schema_and_links"
+    },
+    {
+      "item_id": "kg_002",
+      "title": "KG coverage summary computes dataset and link coverage percentages",
+      "category": "kg_health",
+      "source": "KG_Health",
+      "query": "Compute local KG dataset coverage, sources_covered map, and dataset_link_coverage_pct.",
+      "expected": {
+        "success": true,
+        "min_link_coverage_pct": 0.0
+      },
+      "validation_rules": ["kg_coverage_fields_complete"],
+      "max_latency_sec": 2.0,
+      "tags": ["kg", "coverage"],
+      "affected_paths": [
+        "Agents/v3/Agents/load_new_datasets_to_sqlite.py",
+        "Agents/v3/Agents/metrics_report.py"
+      ],
+      "unittest_target": "tests.test_kg_health.TestKGHealth.test_insert_datasets_and_coverage"
+    },
+    {
+      "item_id": "edge_nasa_503",
+      "title": "Unavailable NASA CMR node returns graceful failure without crash",
+      "category": "edge_case",
+      "source": "NASA_CMR",
+      "query": "Probe NASA CMR endpoint during simulated HTTP 503 outage.",
+      "expected": {
+        "success": true,
+        "graceful_unavailable": true,
+        "live_links_reachable": 0
+      },
+      "validation_rules": ["no_unhandled_exception", "reachability_reports_zero"],
+      "max_latency_sec": 2.0,
+      "tags": ["edge_case", "nasa", "unavailable_node", "smoke"],
+      "affected_paths": [
+        "Agents/v3/Agents/nasa_cmr_data_acquisition_agent_V1.py",
+        "Agents/v3/Agents/knowledge_graph_agent_bedrock.py",
+        "Agents/v3/Agents/metrics_report.py",
+        "NasaCMRData/"
+      ],
+      "unittest_target": "tests.test_edge_cases_unavailable_nodes.TestUnavailableNodes.test_nasa_cmr_503_and_timeout_handled"
+    },
+    {
+      "item_id": "edge_noaa_timeout",
+      "title": "Unavailable NOAA MRMS / CDO node handles timeout and HTTP 405 HEAD fallback",
+      "category": "edge_case",
+      "source": "NOAA",
+      "query": "Probe NOAA endpoint under simulated timeout and HEAD 405 -> GET recovery.",
+      "expected": {
+        "success": true,
+        "graceful_unavailable": true
+      },
+      "validation_rules": ["timeout_caught_cleanly", "head_405_falls_back_to_get"],
+      "max_latency_sec": 2.0,
+      "tags": ["edge_case", "noaa", "unavailable_node"],
+      "affected_paths": [
+        "Agents/v3/Agents/mrms_data_acquisition_agent.py",
+        "Agents/v3/Agents/nasa_cmr_data_acquisition_agent_V1.py",
+        "Agents/v3/Agents/metrics_report.py"
+      ],
+      "unittest_target": "tests.test_edge_cases_unavailable_nodes.TestUnavailableNodes.test_noaa_timeout_and_405_fallback"
+    },
+    {
+      "item_id": "edge_orch_fallback",
+      "title": "Orchestrator fallback behaves cleanly when subagent initialization fails",
+      "category": "edge_case",
+      "source": "ERA5",
+      "query": "Invoke orchestrator cdsapi fallback and mock NASA CMR agent.",
+      "expected": {
+        "success": true,
+        "must_contain": ["unavailable", "FALLBACK"]
+      },
+      "validation_rules": ["fallback_message_structured"],
+      "max_latency_sec": 2.0,
+      "tags": ["edge_case", "orchestrator"],
+      "affected_paths": [
+        "Agents/v3/Agents/climate_research_orchestrator_new_V1.py"
+      ],
+      "unittest_target": "tests.test_edge_cases_unavailable_nodes.TestUnavailableNodes.test_orchestrator_cdsapi_and_cmr_fallbacks"
+    },
+    {
+      "item_id": "routine_ledger_001",
+      "title": "Query ledger logs, filters by initiator/source, and tracks open/closed tickets",
+      "category": "routine",
+      "source": "Ledger",
+      "query": "Insert sample entries across developer/tester, system test, and real user and filter + resolve ticket.",
+      "expected": {
+        "success": true,
+        "min_sample_entries": 10
+      },
+      "validation_rules": ["initiator_filter_works", "source_filter_works", "ticket_open_closed_transition"],
+      "max_latency_sec": 2.0,
+      "tags": ["routine", "ledger", "smoke"],
+      "affected_paths": [
+        "Agents/v3/Agents/query_ledger.py",
+        "Agents/v3/Agents/app_new_streamlitv2.py",
+        "Agents/v3/Agents/sample_query_ledger.jsonl"
+      ],
+      "unittest_target": "tests.test_routine_checks.TestRoutineChecks.test_ledger_filtering_and_tickets"
+    },
+    {
+      "item_id": "routine_report_002",
+      "title": "Metrics report aggregates ledger + KG and compares before/after models",
+      "category": "routine",
+      "source": "Ledger",
+      "query": "Generate Markdown & JSON report from sample ledger and compare claude_sonnet_4 vs claude_sonnet_4_5.",
+      "expected": {
+        "success": true,
+        "comparison_present": true
+      },
+      "validation_rules": ["markdown_sections_complete", "before_after_deltas_computed"],
+      "max_latency_sec": 3.0,
+      "tags": ["routine", "metrics", "smoke"],
+      "affected_paths": [
+        "Agents/v3/Agents/metrics_report.py",
+        "Agents/v3/Agents/query_ledger.py"
+      ],
+      "unittest_target": "tests.test_routine_checks.TestRoutineChecks.test_metrics_report_and_model_comparison"
+    },
+    {
+      "item_id": "routine_docs_003",
+      "title": "Developer Guide and User Guide exist and are readable",
+      "category": "routine",
+      "source": "General",
+      "query": "Verify docs/DEVELOPER_GUIDE.md and docs/USER_GUIDE.md exist without broken legacy HANDOFF references.",
+      "expected": {
+        "success": true
+      },
+      "validation_rules": ["developer_guide_exists", "user_guide_exists"],
+      "max_latency_sec": 1.0,
+      "tags": ["routine", "docs", "smoke"],
+      "affected_paths": [
+        "docs/DEVELOPER_GUIDE.md",
+        "docs/USER_GUIDE.md",
+        "README.md",
+        "Agents/v3/README.md"
+      ],
+      "unittest_target": "tests.test_routine_checks.TestRoutineChecks.test_guides_present"
+    },
+    {
+      "item_id": "speed_001",
+      "title": "Ledger write + filter + metrics report generation meets speed budget",
+      "category": "speed",
+      "source": "Ledger",
+      "query": "Write 50 ledger rows, query by initiator & source, and render full metrics report under 2.0s.",
+      "expected": {
+        "success": true
+      },
+      "validation_rules": ["latency_under_budget"],
+      "max_latency_sec": 2.0,
+      "tags": ["speed", "performance", "smoke"],
+      "affected_paths": [
+        "Agents/v3/Agents/query_ledger.py",
+        "Agents/v3/Agents/metrics_report.py"
+      ],
+      "unittest_target": "tests.test_speed_and_perf.TestSpeedAndPerf.test_ledger_and_report_speed_budget"
+    },
+    {
+      "item_id": "speed_002",
+      "title": "Evaluation agent commit-context selector runs within sub-second budget",
+      "category": "speed",
+      "source": "KG_Health",
+      "query": "Select context-appropriate unit tests from changed file list under 0.5s.",
+      "expected": {
+        "success": true
+      },
+      "validation_rules": ["selection_under_budget"],
+      "max_latency_sec": 0.5,
+      "tags": ["speed", "evaluation"],
+      "affected_paths": [
+        "Agents/v3/Agents/evaluation_agent.py",
+        "tests/shared_item_format.py"
+      ],
+      "unittest_target": "tests.test_speed_and_perf.TestSpeedAndPerf.test_context_selection_speed_budget"
+    }
+  ]
+}

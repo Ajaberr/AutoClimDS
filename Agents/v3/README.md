@@ -1,6 +1,6 @@
 # AutoClimDS v2/v3: Climate Data Science Agentic AI — A Knowledge Graph is All You Need
 
-> **Maintainer & KG Update Handoff Runbook:** See **[`docs/HANDOFF.md`](../../docs/HANDOFF.md)** at the repository root for complete instructions on updating the KG, adding datasets & access routes, and validating updates.
+> **Developer & User Guides:** See **[`docs/DEVELOPER_GUIDE.md`](../../docs/DEVELOPER_GUIDE.md)** for KG updates, ledger analytics, and validation steps, and **[`docs/USER_GUIDE.md`](../../docs/USER_GUIDE.md)** for Streamlit end-user instructions.
 
 ## Paper
 

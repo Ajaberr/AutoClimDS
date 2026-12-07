@@ -101,6 +101,14 @@ except ImportError:
     st.error("Could not import agents. Please ensure climate_research_orchestrator_new_V1.py is available.")
     st.stop()
 
+try:
+    import query_ledger as _query_ledger
+    import metrics_report as _metrics_report
+    _query_ledger.init_ledger()
+except Exception:
+    _query_ledger = None
+    _metrics_report = None
+
 # --- Page Config ---
 st.set_page_config(
     page_title="AutoClimDS: Climate Research Assistant",
@@ -738,12 +746,14 @@ def admin_dashboard():
     st.title("🛡️ Admin Dashboard")
     st.info(f"Logged in as: {st.session_state.user_email}")
     
-    tab1, tab2, tab3, tab4, tab5 = st.tabs([
+    tab1, tab2, tab3, tab4, tab5, tab6, tab7 = st.tabs([
         "👥 User Management", 
         "🗄️ File System", 
         "📊 Usage Analytics", 
         "🏥 System Health", 
-        "🕵️ User Inspector"
+        "🕵️ User Inspector",
+        "📋 Query Ledger & Tickets",
+        "📈 Metrics Report",
     ])
     
     # --- Tab 1: User Management ---
@@ -1247,6 +1257,163 @@ def admin_dashboard():
                     except Exception as ex:
                         st.error(f"Error reading session file: {ex}")
 
+    # --- Tab 6: Query Ledger & Tickets ---
+    with tab6:
+        st.subheader("📋 Query-Level Ledger & Ticket Triage")
+        if not _query_ledger:
+            st.warning("`query_ledger.py` could not be loaded.")
+        else:
+            all_rows = _query_ledger.query_entries(limit=1000)
+            if not all_rows and os.path.exists(_query_ledger.DEFAULT_SAMPLE_JSONL):
+                if st.button("📥 Load Sample Ledger Queries (16 entries)", key="seed_sample_ledger_btn"):
+                    cnt = _query_ledger.import_ledger_jsonl(_query_ledger.DEFAULT_SAMPLE_JSONL)
+                    st.success(f"Loaded {cnt} sample queries into the ledger.")
+                    st.rerun()
+
+            f_col1, f_col2, f_col3, f_col4 = st.columns(4)
+            init_opts = ["All", "real user", "developer/tester", "system test"]
+            src_opts = ["All"] + sorted({r.get("source", "General") for r in all_rows} | {"NASA_CMR", "NOAA", "ERA5", "CMIP6", "FEMA", "FloodNet", "FloodSimBench", "MRMS", "US311", "KG_Health"})
+            tkt_opts = ["All", "open", "closed", "none"]
+            tag_opts = ["All"] + sorted({r.get("run_tag", "") for r in all_rows if r.get("run_tag")})
+
+            sel_init = f_col1.selectbox("Initiator", init_opts, key="ledger_flt_init")
+            sel_src = f_col2.selectbox("Source", src_opts, key="ledger_flt_src")
+            sel_tkt = f_col3.selectbox("Ticket Status", tkt_opts, key="ledger_flt_tkt")
+            sel_tag = f_col4.selectbox("Run Tag / Cohort", tag_opts, key="ledger_flt_tag")
+            search_q = st.text_input("🔍 Search query / response / ticket note", key="ledger_flt_search").strip()
+
+            filtered_rows = _query_ledger.query_entries(
+                initiator=sel_init,
+                source=sel_src,
+                ticket_status=sel_tkt,
+                run_tag=sel_tag,
+                search=search_q or None,
+                limit=500,
+            )
+            l_sum = _query_ledger.summarize_ledger(filtered_rows)
+            km1, km2, km3, km4 = st.columns(4)
+            km1.metric("Filtered Queries", l_sum["total_queries"])
+            km2.metric("Success Rate", f"{l_sum['success_rate']}%")
+            km3.metric("Avg Response Time", f"{l_sum['avg_response_time_sec']}s")
+            km4.metric("Open Tickets", l_sum["tickets_open"])
+
+            if filtered_rows:
+                try:
+                    import pandas as pd
+                    display_df = pd.DataFrame([
+                        {
+                            "UUID": r["entry_uuid"][:12],
+                            "Timestamp": r["timestamp"],
+                            "Initiator": r["initiator"],
+                            "Source": r["source"],
+                            "Run Tag": r["run_tag"],
+                            "Query": (r["query"] or "")[:90],
+                            "Validation Shown": ", ".join(r.get("validation_items_shown", [])),
+                            "Eval": r["evaluation"],
+                            "Feedback": r["user_feedback"],
+                            "Ticket": r["ticket_status"],
+                            "Latency (s)": r["response_time_sec"],
+                            "Success": r["success"],
+                        }
+                        for r in filtered_rows
+                    ])
+                    st.dataframe(display_df, use_container_width=True)
+                except ImportError:
+                    st.json(filtered_rows[:25])
+
+                st.divider()
+                st.markdown("#### 🎫 Update Ticket Status & Evaluation")
+                entry_map = {
+                    f"[{r['ticket_status']}] ({r['initiator']} | {r['source']}) {r['query'][:65]} [{r['entry_uuid'][:8]}]": r
+                    for r in filtered_rows
+                }
+                chosen_lbl = st.selectbox("Select Ledger Entry", list(entry_map.keys()), key="ledger_edit_sel")
+                chosen_row = entry_map[chosen_lbl]
+                ec1, ec2 = st.columns(2)
+                new_eval = ec1.selectbox(
+                    "Evaluation",
+                    ["pass", "partial", "fail", "pending_review"],
+                    index=["pass", "partial", "fail", "pending_review"].index(
+                        chosen_row.get("evaluation") if chosen_row.get("evaluation") in ("pass", "partial", "fail", "pending_review") else "pending_review"
+                    ),
+                    key="ledger_edit_eval",
+                )
+                new_tkt = ec2.selectbox(
+                    "Ticket Status",
+                    ["none", "open", "closed"],
+                    index=["none", "open", "closed"].index(chosen_row.get("ticket_status", "none")),
+                    key="ledger_edit_tkt",
+                )
+                new_eval_note = st.text_input("Evaluation Notes", value=chosen_row.get("evaluation_notes", ""), key="ledger_edit_enote")
+                new_tkt_note = st.text_input("Ticket Comment", value=chosen_row.get("ticket_comment", ""), key="ledger_edit_tnote")
+                if st.button("💾 Save Ledger Evaluation / Ticket", key="ledger_save_btn", type="primary"):
+                    _query_ledger.update_feedback(
+                        chosen_row["entry_uuid"],
+                        ticket_status=new_tkt,
+                        ticket_comment=new_tkt_note,
+                        evaluation=new_eval,
+                        evaluation_notes=new_eval_note,
+                    )
+                    st.success("✅ Ledger entry updated.")
+                    st.rerun()
+
+                exp_jsonl = "\n".join(json.dumps(r, default=str) for r in filtered_rows)
+                st.download_button(
+                    "⬇️ Export Filtered Ledger (.jsonl)",
+                    exp_jsonl,
+                    file_name="query_ledger_filtered.jsonl",
+                    mime="application/json",
+                )
+            else:
+                st.info("No ledger entries match the current filters.")
+
+    # --- Tab 7: System Metrics Report ---
+    with tab7:
+        st.subheader("📈 Automated System Metrics & Performance Report")
+        if not _metrics_report or not _query_ledger:
+            st.warning("`metrics_report.py` or `query_ledger.py` could not be loaded.")
+        else:
+            all_ledger = _query_ledger.query_entries(limit=1000)
+            available_tags = sorted({r.get("run_tag", "") for r in all_ledger if r.get("run_tag")})
+            rc1, rc2, rc3 = st.columns(3)
+            cmp_a = rc1.selectbox("Before Cohort (run_tag)", ["Auto"] + available_tags, key="rep_cmp_a")
+            cmp_b = rc2.selectbox("After Cohort (run_tag)", ["Auto"] + available_tags, key="rep_cmp_b")
+            probe_live = rc3.checkbox("Probe Live KG Links (HTTP)", value=False, key="rep_probe_live")
+
+            if st.button("🔄 Generate Metrics Report Now", key="btn_gen_metrics_rep", type="primary"):
+                with st.spinner("Generating report from ledger & KG..."):
+                    rep_dict, rep_md = _metrics_report.write_report(
+                        check_live_links=probe_live,
+                        compare_by="run_tag",
+                        compare_a=None if cmp_a == "Auto" else cmp_a,
+                        compare_b=None if cmp_b == "Auto" else cmp_b,
+                    )
+                    st.session_state["_latest_rep_md"] = rep_md
+                    st.session_state["_latest_rep_json"] = json.dumps(rep_dict, indent=2, default=str)
+
+            rep_md_show = st.session_state.get("_latest_rep_md")
+            if not rep_md_show and os.path.exists(_metrics_report.DEFAULT_REPORT_MD):
+                with open(_metrics_report.DEFAULT_REPORT_MD, "r", encoding="utf-8") as rf:
+                    rep_md_show = rf.read()
+            if rep_md_show:
+                st.markdown(rep_md_show)
+                d_col1, d_col2 = st.columns(2)
+                d_col1.download_button(
+                    "⬇️ Download Report (.md)",
+                    rep_md_show,
+                    file_name="latest_metrics_report.md",
+                    mime="text/markdown",
+                )
+                if st.session_state.get("_latest_rep_json"):
+                    d_col2.download_button(
+                        "⬇️ Download Report (.json)",
+                        st.session_state["_latest_rep_json"],
+                        file_name="latest_metrics_report.json",
+                        mime="application/json",
+                    )
+            else:
+                st.info("Click 'Generate Metrics Report Now' to produce the report from the Query-Level Ledger.")
+
 
 # ==============================================================================
 # MAIN ROUTING (Admin vs User Mode)
@@ -1291,12 +1458,15 @@ class SafeStreamlitCallbackHandler(BaseCallbackHandler):
         self.container = parent_container.empty()
         self.text_log = ""
         self.status = None
+        self.tool_events = []
+        self._active_tool = None
     
     def on_llm_start(self, serialized: Dict[str, Any], prompts: list[str], **kwargs: Any) -> None:
         pass
 
     def on_tool_start(self, serialized: Dict[str, Any], input_str: str, **kwargs: Any) -> None:
         tool_name = serialized.get("name", "Unknown Tool")
+        self._active_tool = {"tool": tool_name, "input": str(input_str)[:300], "output": ""}
         
         if self.status:
             self.status.update(label=f"✅ Finished: {self.status_label}", state="complete")
@@ -1308,6 +1478,10 @@ class SafeStreamlitCallbackHandler(BaseCallbackHandler):
         self.status.markdown(log_entry)
 
     def on_tool_end(self, output: str, **kwargs: Any) -> None:
+        if self._active_tool is not None:
+            self._active_tool["output"] = str(output)[:500]
+            self.tool_events.append(self._active_tool)
+            self._active_tool = None
         if self.status:
             clean_output = str(output).strip()
             if len(clean_output) > 500:
@@ -1449,6 +1623,12 @@ with st.sidebar:
         os.environ["AUTOCLIMDS_JUPYTER_MODE"] = "1"
     else:
         os.environ.pop("AUTOCLIMDS_JUPYTER_MODE", None)
+    st.session_state["developer_tester_mode"] = st.toggle(
+        "🧪 Developer / Tester Mode",
+        value=bool(st.session_state.get("is_admin", False)),
+        help="Tags ledger queries as 'developer/tester' instead of 'real user'.",
+        key="dev_tester_toggle",
+    )
 
     st.divider()
     st.subheader("📚 Semantic Scholar Options")
@@ -1729,6 +1909,8 @@ if prompt := st.chat_input("What is your research question?"):
         
         tool_container = st.container()
         callback = SafeStreamlitCallbackHandler(tool_container)
+        _q_t0 = time.perf_counter()
+        _initiator = "developer/tester" if (st.session_state.get("is_admin") or st.session_state.get("developer_tester_mode")) else "real user"
         
         try:
             _orch_module._LAMBDA_CONTEXT = list(st.session_state.messages)
@@ -1738,17 +1920,94 @@ if prompt := st.chat_input("What is your research question?"):
                 {"callbacks": [callback]}
             )
             
+            _elapsed_sec = round(time.perf_counter() - _q_t0, 3)
             output_text = response.get("output") or "I successfully processed your request."
             st.markdown(output_text)
+
+            _ledger_uuid = None
+            if _query_ledger:
+                try:
+                    _src, _val_items, _l_chk, _l_ok = _query_ledger.infer_source_and_validation(
+                        prompt, output_text, tool_events=callback.tool_events
+                    )
+                    _ledger_uuid = _query_ledger.log_query_entry(
+                        query=prompt,
+                        response=output_text,
+                        initiator=_initiator,
+                        source=_src,
+                        validation_items_shown=_val_items,
+                        evaluation="pending_review",
+                        response_time_sec=_elapsed_sec,
+                        success=True,
+                        links_checked=_l_chk,
+                        links_reachable=_l_ok,
+                        session_id=st.session_state.get("session_id", ""),
+                        user_email=st.session_state.get("user_email", ""),
+                    )
+                    st.session_state["last_ledger_entry_uuid"] = _ledger_uuid
+                except Exception:
+                    pass
             
-            st.session_state.messages.append({"role": "assistant", "content": output_text})
+            st.session_state.messages.append({
+                "role": "assistant",
+                "content": output_text,
+                "ledger_uuid": _ledger_uuid,
+            })
             
             # Save session snapshot after every assistant response so Admin can inspect it
             save_session_snapshot()
             tag_newly_created_session_files()
             
         except Exception as e:
+            _elapsed_sec = round(time.perf_counter() - _q_t0, 3)
             error_msg = f"❌ An error occurred: {str(e)}"
             st.error(error_msg)
-            st.session_state.messages.append({"role": "assistant", "content": error_msg})
+            _ledger_uuid = None
+            if _query_ledger:
+                try:
+                    _src, _val_items, _, _ = _query_ledger.infer_source_and_validation(
+                        prompt, error_msg, tool_events=callback.tool_events
+                    )
+                    _ledger_uuid = _query_ledger.log_query_entry(
+                        query=prompt,
+                        response=error_msg,
+                        initiator=_initiator,
+                        source=_src,
+                        validation_items_shown=_val_items,
+                        evaluation="fail",
+                        ticket_status="open",
+                        ticket_comment=f"Automatic error ticket: {str(e)[:250]}",
+                        response_time_sec=_elapsed_sec,
+                        success=False,
+                        error_message=str(e),
+                        session_id=st.session_state.get("session_id", ""),
+                        user_email=st.session_state.get("user_email", ""),
+                    )
+                    st.session_state["last_ledger_entry_uuid"] = _ledger_uuid
+                except Exception:
+                    pass
+            st.session_state.messages.append({
+                "role": "assistant",
+                "content": error_msg,
+                "ledger_uuid": _ledger_uuid,
+            })
             save_session_snapshot()
+
+# --- Inline Feedback / Ticket Capture for Latest Response ---
+_latest_eid = st.session_state.get("last_ledger_entry_uuid")
+if _query_ledger and _latest_eid:
+    with st.expander("📝 Rate Latest Response / Open Issue Ticket", expanded=False):
+        fb_c1, fb_c2 = st.columns(2)
+        if fb_c1.button("👍 Helpful", key=f"fb_up_{_latest_eid}", use_container_width=True):
+            _query_ledger.update_feedback(_latest_eid, user_feedback="thumbs_up", evaluation="pass")
+            st.toast("Thanks for your feedback!", icon="✅")
+        _fb_note = st.text_input("Optional comment (or describe issue to open a ticket):", key=f"fb_note_{_latest_eid}")
+        if fb_c2.button("👎 Report Issue / Open Ticket", key=f"fb_down_{_latest_eid}", use_container_width=True):
+            _query_ledger.update_feedback(
+                _latest_eid,
+                user_feedback="thumbs_down",
+                ticket_status="open",
+                ticket_comment=_fb_note or "User reported issue via chat feedback.",
+                evaluation="partial",
+            )
+            st.toast("🎫 Issue ticket opened for developer review.", icon="🎫")

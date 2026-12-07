@@ -1,0 +1,54 @@
+name: AutoClimDS Evaluation & Metrics Report
+
+on:
+  push:
+    branches: [main, v3]
+  pull_request:
+    branches: [main, v3]
+  schedule:
+    # Daily scheduled evaluation and metrics snapshot at 06:00 UTC
+    - cron: "0 6 * * *"
+  workflow_dispatch:
+
+jobs:
+  evaluate-and-report:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install core dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install requests pandas
+
+      - name: Seed sample ledger and run unit test suite
+        run: |
+          python Agents/v3/Agents/query_ledger.py --seed Agents/v3/Agents/sample_query_ledger.jsonl
+          python -m unittest discover -s tests -v
+
+      - name: Run context-aware Evaluation Agent on commit
+        run: |
+          python Agents/v3/Agents/evaluation_agent.py --commit HEAD --run-tag "ci_${{ github.sha }}"
+
+      - name: Generate System Metrics & Performance Report
+        run: |
+          python Agents/v3/Agents/metrics_report.py --compare-by run_tag --compare-a claude_sonnet_4 --compare-b claude_sonnet_4_5
+
+      - name: Upload Metrics Report & Ledger Artifacts
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: autoclimds-metrics-and-ledger
+          path: |
+            docs/reports/latest_metrics_report.md
+            docs/reports/latest_metrics_report.json
+            Agents/v3/Agents/query_ledger.db
