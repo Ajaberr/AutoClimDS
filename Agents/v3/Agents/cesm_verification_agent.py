@@ -16,10 +16,31 @@ import json
 import os
 import sys
 import sqlite3
+import threading
 import boto3
-import json
 from typing import Dict, List, Any, Optional
 from datetime import datetime
+
+_VALIDATION_LOCK = threading.Lock()
+_LAST_VALIDATION_BADGES: List[str] = []
+
+
+def emit_validation_badge(check_name: str, status: str, detail: str = "") -> str:
+    """Record and format a structured validation badge for downstream ledger ingestion."""
+    line = f"[VALIDATION_BADGE] check={check_name} status={status}"
+    if detail:
+        line += f" detail={detail}"
+    with _VALIDATION_LOCK:
+        _LAST_VALIDATION_BADGES.append(line)
+    return line
+
+
+def pop_validation_badges() -> List[str]:
+    """Return and clear structured validation badges accumulated in this thread/run."""
+    with _VALIDATION_LOCK:
+        out = list(_LAST_VALIDATION_BADGES)
+        _LAST_VALIDATION_BADGES.clear()
+    return out
 
 # LangChain imports for agent framework
 from langchain.agents import AgentExecutor, create_react_agent
@@ -189,11 +210,11 @@ class ResearchProcessValidationTool(BaseTool):
             output += f"   3. Validate statistical analysis computations\n"
             output += f"   4. Cross-check results with published literature\n"
             output += f"   5. Document assumptions and limitations\n"
-            
+            proc_status = "pass" if readiness_score >= 80 else ("warn" if readiness_score >= 60 else "fail")
+            output += "\n" + emit_validation_badge("research_process", proc_status, f"readiness={readiness_score:.0f}%") + "\n"
             return output
-            
         except Exception as e:
-            return f" Research process validation failed: {str(e)}"
+            return f" Research process validation failed: {str(e)}\n" + emit_validation_badge("research_process", "fail", str(e)[:120])
     
     def _assess_research_components(self) -> Dict[str, Dict]:
         """Assess availability of research components"""
@@ -262,11 +283,10 @@ class GeneralInfoValidationTool(BaseTool):
             if info_type in ['comparison', 'all']:
                 output += self._validate_comparison_methodology()
                 output += "\n"
-            
+            output += emit_validation_badge("general_info", "pass", f"focus={info_type}") + "\n"
             return output
-            
         except Exception as e:
-            return f" General information validation failed: {str(e)}"
+            return f" General information validation failed: {str(e)}\n" + emit_validation_badge("general_info", "fail", str(e)[:120])
     
     def _validate_climate_modeling_context(self) -> str:
         """Validate climate modeling context"""
@@ -356,22 +376,20 @@ class DatabaseValidationTool(BaseTool):
             if os.path.exists(obs_db_path):
                 try:
                     with sqlite3.connect(obs_db_path) as conn:
-                        cursor = conn.execute("SELECT COUNT(*) FROM stored_datasets WHERE s3_path IS NOT NULL")
-                        obs_count = cursor.fetchone()[0]
-                        
-                        # Get sample records
-                        cursor = conn.execute("SELECT title, short_name FROM stored_datasets WHERE s3_path IS NOT NULL LIMIT 3")
-                        obs_samples = cursor.fetchall()
-                        
-                        validation_results['observational'] = {
-                            'exists': True,
-                            'record_count': obs_count,
-                            'samples': obs_samples
-                        }
-                        
+                        cols = {r[1] for r in conn.execute("PRAGMA table_info(stored_datasets)").fetchall()}
+                        if "links" in cols:
+                            obs_count = conn.execute("SELECT COUNT(*) FROM stored_datasets WHERE links IS NOT NULL AND links != '[]'").fetchone()[0]
+                            obs_samples = conn.execute("SELECT title, short_name FROM stored_datasets WHERE links IS NOT NULL LIMIT 3").fetchall()
+                        elif "s3_path" in cols:
+                            obs_count = conn.execute("SELECT COUNT(*) FROM stored_datasets WHERE s3_path IS NOT NULL").fetchone()[0]
+                            obs_samples = conn.execute("SELECT title, short_name FROM stored_datasets WHERE s3_path IS NOT NULL LIMIT 3").fetchall()
+                        else:
+                            obs_count = conn.execute("SELECT COUNT(*) FROM stored_datasets").fetchone()[0]
+                            obs_samples = conn.execute("SELECT title, short_name FROM stored_datasets LIMIT 3").fetchall()
+                        validation_results['observational'] = {'exists': True, 'record_count': obs_count, 'samples': obs_samples}
                         output += f" Observational Database (climate_knowledge_graph.db):\n"
-                        output += f"    Found {obs_count} datasets with S3 paths\n"
-                        output += f"    Sample datasets: {', '.join([s[1] for s in obs_samples])}\n\n"
+                        output += f"    Found {obs_count} datasets with links/paths\n"
+                        output += f"    Sample datasets: {', '.join([str(s[1] or s[0]) for s in obs_samples])}\n\n"
                         
                 except Exception as e:
                     validation_results['observational'] = {'exists': True, 'error': str(e)}
@@ -387,17 +405,19 @@ class DatabaseValidationTool(BaseTool):
             output += f" VALIDATION SUMMARY:\n"
             if cesm_ok and obs_ok:
                 output += f"    Both databases are ready for comparison analysis\n"
-            elif cesm_ok:
-                output += f"    CESM data available, but observational data missing\n"
-            elif obs_ok:
-                output += f"    Observational data available, but CESM data missing\n"
+                db_status = "pass"
+            elif cesm_ok or obs_ok:
+                output += f"    {'CESM data available, observational missing' if cesm_ok else 'Observational data available, CESM missing'}\n"
+                db_status = "warn"
             else:
                 output += f"    Neither database is ready - run other agents first\n"
-            
+                db_status = "fail"
+            obs_cnt = validation_results.get('observational', {}).get('record_count', 0)
+            cesm_cnt = validation_results.get('cesm', {}).get('record_count', 0)
+            output += "\n" + emit_validation_badge("databases", db_status, f"cesm_rows={cesm_cnt},obs_rows={obs_cnt}") + "\n"
             return output
-            
         except Exception as e:
-            return f" Database validation failed: {str(e)}"
+            return f" Database validation failed: {str(e)}\n" + emit_validation_badge("databases", "fail", str(e)[:120])
 
 
 class S3PathValidationTool(BaseTool):
@@ -464,11 +484,11 @@ class S3PathValidationTool(BaseTool):
                             output += f"       Check failed: {e}\n"
                 else:
                     output += f"    No observational S3 paths found in database\n"
-            
+            s3_status = "pass" if ("Accessible" in output) else "warn"
+            output += "\n" + emit_validation_badge("s3_paths", s3_status, f"type={path_type}") + "\n"
             return output
-            
         except Exception as e:
-            return f" S3 path validation failed: {str(e)}"
+            return f" S3 path validation failed: {str(e)}\n" + emit_validation_badge("s3_paths", "fail", str(e)[:120])
     
     def _get_cesm_s3_paths(self) -> List[Dict]:
         """Get CESM S3 paths from database"""
@@ -548,11 +568,11 @@ class DataLoadTestTool(BaseTool):
             output += f" Testing Observational Data Loading:\n"
             obs_test = self._test_obs_loading()
             output += obs_test + "\n"
-            
+            load_status = "pass" if ("Successfully" in output or "Verified" in output or "accessible" in output.lower()) else "warn"
+            output += emit_validation_badge("data_loading", load_status, f"mode={test_type}") + "\n"
             return output
-            
         except Exception as e:
-            return f" Data loading test failed: {str(e)}"
+            return f" Data loading test failed: {str(e)}\n" + emit_validation_badge("data_loading", "fail", str(e)[:120])
     
     def _test_cesm_loading(self) -> str:
         """Test CESM data loading"""
@@ -678,11 +698,11 @@ class ComparisonValidationTool(BaseTool):
                     
             except ImportError:
                 output += f" Comparison agent not available for validation\n"
-            
+            cmp_status = "pass" if "Comparison data is available" in output else "warn"
+            output += "\n" + emit_validation_badge("comparison_results", cmp_status, f"focus={validation_focus}") + "\n"
             return output
-                
         except Exception as e:
-            return f" Comparison validation failed: {str(e)}"
+            return f" Comparison validation failed: {str(e)}\n" + emit_validation_badge("comparison_results", "fail", str(e)[:120])
 
 
 def create_verification_agent():

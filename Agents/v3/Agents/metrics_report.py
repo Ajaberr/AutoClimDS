@@ -389,6 +389,7 @@ def render_markdown_report(report: Dict[str, Any]) -> str:
         f"| **Evaluation Pass Rate** | {lm['eval_pass_rate_pct']}% (pass={lm['eval_counts']['pass']}, partial={lm['eval_counts']['partial']}, fail={lm['eval_counts']['fail']}) |",
         f"| **Response Time (Avg / Median / P95)** | {lm['avg_response_time_sec']}s / {lm['median_response_time_sec']}s / {lm['p95_response_time_sec']}s |",
         f"| **Ledger Link Reachability** | {lm['link_reachability_pct']}% ({lm['links_reachable']}/{lm['links_checked']}) |",
+        f"| **Total Tokens / Est. Cost** | {lm.get('total_tokens', 0):,} tokens / ${lm.get('total_cost_usd', 0.0):.4f} |",
         f"| **Feedback Tickets** | Open: {lm['tickets_open']} / Closed: {lm['tickets_closed']} |",
         f"| **Local KG Datasets / Relationships** | {kg['stored_datasets']} datasets / {kg['dataset_relationships']} relationships ({kg['dataset_link_coverage_pct']}% with HTTP links) |",
         "",
@@ -459,6 +460,7 @@ def render_markdown_report(report: Dict[str, Any]) -> str:
                 f"| **Eval Pass Rate** | {b['eval_pass_rate_pct']}% | {a['eval_pass_rate_pct']}% | {d['eval_pass_rate_pp']:+.2f} pp |",
                 f"| **Avg Response Time** | {b['avg_response_time_sec']}s | {a['avg_response_time_sec']}s | {d['avg_response_time_sec']:+.3f}s |",
                 f"| **Link Reachability** | {b['link_reachability_pct']}% | {a['link_reachability_pct']}% | {d['link_reachability_pp']:+.2f} pp |",
+                f"| **Total Tokens / Est. Cost** | {b.get('total_tokens', 0):,} (${b.get('total_cost_usd', 0.0):.4f}) | {a.get('total_tokens', 0):,} (${a.get('total_cost_usd', 0.0):.4f}) | {a.get('total_tokens', 0) - b.get('total_tokens', 0):+d} tok / ${a.get('total_cost_usd', 0.0) - b.get('total_cost_usd', 0.0):+.4f} |",
                 "",
             ]
         )

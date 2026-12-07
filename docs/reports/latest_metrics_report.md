@@ -1,7 +1,7 @@
 # AutoClimDS System Metrics & Performance Report
 
-- **Generated At:** `2026-12-07T23:08:08Z`
-- **Git Commit:** `4bd3a84`
+- **Generated At:** `2026-12-07T23:31:19Z`
+- **Git Commit:** `bd57430`
 - **Ledger Source:** `C:\Users\ayon-\Desktop\AutoClimDS1\autoclimds\Agents\v3\Agents\query_ledger.db`
 
 ---
@@ -10,15 +10,14 @@
 
 | Metric | Value |
 | :--- | :--- |
-| **Queries Handled** | 36 |
-| **Success Rate** | 97.22% (35/36) |
-| **Evaluation Pass Rate** | 94.44% (pass=34, partial=1, fail=1) |
-| **Response Time (Avg / Median / P95)** | 3.199s / 0.112s / 12.1s |
+| **Queries Handled** | 26 |
+| **Success Rate** | 96.15% (25/26) |
+| **Evaluation Pass Rate** | 92.31% (pass=24, partial=1, fail=1) |
+| **Response Time (Avg / Median / P95)** | 4.539s / 3.389s / 12.1s |
 | **Ledger Link Reachability** | 89.47% (34/38) |
+| **Total Tokens / Est. Cost** | 46,930 tokens / $0.2515 |
 | **Feedback Tickets** | Open: 2 / Closed: 2 |
 | **Local KG Datasets / Relationships** | 3498 datasets / 107 relationships (100.0% with HTTP links) |
-
-**Live KG Link Probe:** 4/8 reachable (50.0%)
 
 ## 2. Breakdown by Initiator
 
@@ -26,23 +25,23 @@
 | :--- | :---: |
 | `developer/tester` | 6 |
 | `real user` | 7 |
-| `system test` | 23 |
+| `system test` | 13 |
 
 ## 3. Breakdown by Dataset / Agent Source
 
 | Source | Queries | Success Rate | Avg Latency | Link Reachability |
 | :--- | :---: | :---: | :---: | :---: |
 | `CMIP6` | 1 | 0.0% | 15.2s | 50.0% |
-| `ERA5` | 2 | 100.0% | 15.505s | 100.0% |
+| `ERA5` | 3 | 100.0% | 11.446s | 100.0% |
 | `FEMA` | 2 | 100.0% | 5.685s | 100.0% |
 | `FloodNet` | 1 | 100.0% | 7.88s | 100.0% |
 | `FloodSimBench` | 1 | 100.0% | 5.9s | 100.0% |
-| `General` | 2 | 100.0% | 0.001s | 0.0% |
-| `KG_Health` | 9 | 100.0% | 0.024s | 100.0% |
-| `Ledger` | 6 | 100.0% | 0.105s | 0.0% |
+| `General` | 1 | 100.0% | 0.001s | 0.0% |
+| `KG_Health` | 4 | 100.0% | 0.048s | 100.0% |
+| `Ledger` | 3 | 100.0% | 0.102s | 0.0% |
 | `MRMS` | 1 | 100.0% | 6.95s | 100.0% |
-| `NASA_CMR` | 5 | 100.0% | 3.644s | 77.78% |
-| `NOAA` | 4 | 100.0% | 1.483s | 83.33% |
+| `NASA_CMR` | 4 | 100.0% | 4.521s | 77.78% |
+| `NOAA` | 3 | 100.0% | 1.977s | 83.33% |
 | `US311` | 2 | 100.0% | 5.925s | 100.0% |
 
 ## 4. Knowledge Graph Coverage
@@ -74,3 +73,4 @@ Comparing **`claude_sonnet_4` (Before)** vs **`claude_sonnet_4_5` (After)** *(sc
 | **Eval Pass Rate** | 75.0% | 100.0% | +25.00 pp |
 | **Avg Response Time** | 10.176s | 6.492s | -3.684s |
 | **Link Reachability** | 88.24% | 100.0% | +11.76 pp |
+| **Total Tokens / Est. Cost** | 22,580 ($0.1203) | 24,350 ($0.1313) | +1770 tok / $+0.0110 |

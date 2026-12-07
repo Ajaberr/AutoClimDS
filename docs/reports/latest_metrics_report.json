@@ -1,27 +1,27 @@
 {
-  "generated_at": "2026-12-07T23:08:08Z",
-  "commit_sha": "4bd3a84",
+  "generated_at": "2026-12-07T23:31:19Z",
+  "commit_sha": "bd57430",
   "ledger_db_path": "C:\\Users\\ayon-\\Desktop\\AutoClimDS1\\autoclimds\\Agents\\v3\\Agents\\query_ledger.db",
   "ledger_metrics": {
-    "total_queries": 36,
-    "success_count": 35,
-    "success_rate": 97.22,
-    "avg_response_time_sec": 3.199,
-    "median_response_time_sec": 0.112,
+    "total_queries": 26,
+    "success_count": 25,
+    "success_rate": 96.15,
+    "avg_response_time_sec": 4.539,
+    "median_response_time_sec": 3.389,
     "p95_response_time_sec": 12.1,
     "by_initiator": {
-      "system test": 23,
+      "system test": 13,
       "developer/tester": 6,
       "real user": 7
     },
     "by_source": {
-      "KG_Health": 9,
-      "Ledger": 6,
-      "General": 2,
-      "NOAA": 4,
-      "NASA_CMR": 5,
+      "KG_Health": 4,
+      "Ledger": 3,
+      "General": 1,
+      "ERA5": 3,
+      "NOAA": 3,
+      "NASA_CMR": 4,
       "US311": 2,
-      "ERA5": 2,
       "FEMA": 2,
       "FloodSimBench": 1,
       "MRMS": 1,
@@ -33,13 +33,17 @@
     "links_checked": 38,
     "links_reachable": 34,
     "link_reachability_pct": 89.47,
+    "total_input_tokens": 37700,
+    "total_output_tokens": 9230,
+    "total_tokens": 46930,
+    "total_cost_usd": 0.25155,
     "eval_counts": {
-      "pass": 34,
+      "pass": 24,
       "partial": 1,
       "fail": 1,
       "pending_review": 0
     },
-    "eval_pass_rate_pct": 94.44
+    "eval_pass_rate_pct": 92.31
   },
   "by_source_detail": {
     "CMIP6": {
@@ -60,6 +64,10 @@
       "links_checked": 2,
       "links_reachable": 1,
       "link_reachability_pct": 50.0,
+      "total_input_tokens": 2150,
+      "total_output_tokens": 515,
+      "total_tokens": 2665,
+      "total_cost_usd": 0.014175,
       "eval_counts": {
         "pass": 0,
         "partial": 0,
@@ -69,25 +77,30 @@
       "eval_pass_rate_pct": 0.0
     },
     "ERA5": {
-      "total_queries": 2,
-      "success_count": 2,
+      "total_queries": 3,
+      "success_count": 3,
       "success_rate": 100.0,
-      "avg_response_time_sec": 15.505,
-      "median_response_time_sec": 15.505,
+      "avg_response_time_sec": 11.446,
+      "median_response_time_sec": 12.1,
       "p95_response_time_sec": 12.1,
       "by_initiator": {
+        "system test": 1,
         "real user": 2
       },
       "by_source": {
-        "ERA5": 2
+        "ERA5": 3
       },
       "tickets_open": 0,
       "tickets_closed": 0,
       "links_checked": 2,
       "links_reachable": 2,
       "link_reachability_pct": 100.0,
+      "total_input_tokens": 5800,
+      "total_output_tokens": 1420,
+      "total_tokens": 7220,
+      "total_cost_usd": 0.0387,
       "eval_counts": {
-        "pass": 2,
+        "pass": 3,
         "partial": 0,
         "fail": 0,
         "pending_review": 0
@@ -113,6 +126,10 @@
       "links_checked": 4,
       "links_reachable": 4,
       "link_reachability_pct": 100.0,
+      "total_input_tokens": 4800,
+      "total_output_tokens": 1160,
+      "total_tokens": 5960,
+      "total_cost_usd": 0.0318,
       "eval_counts": {
         "pass": 2,
         "partial": 0,
@@ -139,6 +156,10 @@
       "links_checked": 2,
       "links_reachable": 2,
       "link_reachability_pct": 100.0,
+      "total_input_tokens": 2400,
+      "total_output_tokens": 580,
+      "total_tokens": 2980,
+      "total_cost_usd": 0.0159,
       "eval_counts": {
         "pass": 1,
         "partial": 0,
@@ -165,6 +186,10 @@
       "links_checked": 2,
       "links_reachable": 2,
       "link_reachability_pct": 100.0,
+      "total_input_tokens": 3150,
+      "total_output_tokens": 775,
+      "total_tokens": 3925,
+      "total_cost_usd": 0.021075,
       "eval_counts": {
         "pass": 1,
         "partial": 0,
@@ -174,25 +199,29 @@
       "eval_pass_rate_pct": 100.0
     },
     "General": {
-      "total_queries": 2,
-      "success_count": 2,
+      "total_queries": 1,
+      "success_count": 1,
       "success_rate": 100.0,
       "avg_response_time_sec": 0.001,
       "median_response_time_sec": 0.001,
       "p95_response_time_sec": 0.001,
       "by_initiator": {
-        "system test": 2
+        "system test": 1
       },
       "by_source": {
-        "General": 2
+        "General": 1
       },
       "tickets_open": 0,
       "tickets_closed": 0,
       "links_checked": 0,
       "links_reachable": 0,
       "link_reachability_pct": 0.0,
+      "total_input_tokens": 0,
+      "total_output_tokens": 0,
+      "total_tokens": 0,
+      "total_cost_usd": 0.0,
       "eval_counts": {
-        "pass": 2,
+        "pass": 1,
         "partial": 0,
         "fail": 0,
         "pending_review": 0
@@ -200,25 +229,29 @@
       "eval_pass_rate_pct": 100.0
     },
     "KG_Health": {
-      "total_queries": 9,
-      "success_count": 9,
+      "total_queries": 4,
+      "success_count": 4,
       "success_rate": 100.0,
-      "avg_response_time_sec": 0.024,
-      "median_response_time_sec": 0.009,
-      "p95_response_time_sec": 0.02,
+      "avg_response_time_sec": 0.048,
+      "median_response_time_sec": 0.022,
+      "p95_response_time_sec": 0.027,
       "by_initiator": {
-        "system test": 9
+        "system test": 4
       },
       "by_source": {
-        "KG_Health": 9
+        "KG_Health": 4
       },
       "tickets_open": 0,
       "tickets_closed": 0,
       "links_checked": 7,
       "links_reachable": 7,
       "link_reachability_pct": 100.0,
+      "total_input_tokens": 0,
+      "total_output_tokens": 0,
+      "total_tokens": 0,
+      "total_cost_usd": 0.0,
       "eval_counts": {
-        "pass": 9,
+        "pass": 4,
         "partial": 0,
         "fail": 0,
         "pending_review": 0
@@ -226,25 +259,29 @@
       "eval_pass_rate_pct": 100.0
     },
     "Ledger": {
-      "total_queries": 6,
-      "success_count": 6,
+      "total_queries": 3,
+      "success_count": 3,
       "success_rate": 100.0,
-      "avg_response_time_sec": 0.105,
-      "median_response_time_sec": 0.089,
-      "p95_response_time_sec": 0.162,
+      "avg_response_time_sec": 0.102,
+      "median_response_time_sec": 0.092,
+      "p95_response_time_sec": 0.092,
       "by_initiator": {
-        "system test": 6
+        "system test": 3
       },
       "by_source": {
-        "Ledger": 6
+        "Ledger": 3
       },
       "tickets_open": 0,
       "tickets_closed": 0,
       "links_checked": 0,
       "links_reachable": 0,
       "link_reachability_pct": 0.0,
+      "total_input_tokens": 0,
+      "total_output_tokens": 0,
+      "total_tokens": 0,
+      "total_cost_usd": 0.0,
       "eval_counts": {
-        "pass": 6,
+        "pass": 3,
         "partial": 0,
         "fail": 0,
         "pending_review": 0
@@ -269,6 +306,10 @@
       "links_checked": 3,
       "links_reachable": 3,
       "link_reachability_pct": 100.0,
+      "total_input_tokens": 2650,
+      "total_output_tokens": 645,
+      "total_tokens": 3295,
+      "total_cost_usd": 0.017625,
       "eval_counts": {
         "pass": 1,
         "partial": 0,
@@ -278,53 +319,61 @@
       "eval_pass_rate_pct": 100.0
     },
     "NASA_CMR": {
-      "total_queries": 5,
-      "success_count": 5,
+      "total_queries": 4,
+      "success_count": 4,
       "success_rate": 100.0,
-      "avg_response_time_sec": 3.644,
-      "median_response_time_sec": 0.134,
+      "avg_response_time_sec": 4.521,
+      "median_response_time_sec": 3.127,
       "p95_response_time_sec": 6.12,
       "by_initiator": {
-        "system test": 3,
+        "system test": 2,
         "real user": 2
       },
       "by_source": {
-        "NASA_CMR": 5
+        "NASA_CMR": 4
       },
       "tickets_open": 1,
       "tickets_closed": 0,
       "links_checked": 9,
       "links_reachable": 7,
       "link_reachability_pct": 77.78,
+      "total_input_tokens": 5550,
+      "total_output_tokens": 1355,
+      "total_tokens": 6905,
+      "total_cost_usd": 0.036975,
       "eval_counts": {
-        "pass": 4,
+        "pass": 3,
         "partial": 1,
         "fail": 0,
         "pending_review": 0
       },
-      "eval_pass_rate_pct": 80.0
+      "eval_pass_rate_pct": 75.0
     },
     "NOAA": {
-      "total_queries": 4,
-      "success_count": 4,
+      "total_queries": 3,
+      "success_count": 3,
       "success_rate": 100.0,
-      "avg_response_time_sec": 1.483,
-      "median_response_time_sec": 0.046,
+      "avg_response_time_sec": 1.977,
+      "median_response_time_sec": 0.09,
       "p95_response_time_sec": 0.09,
       "by_initiator": {
-        "system test": 3,
+        "system test": 2,
         "real user": 1
       },
       "by_source": {
-        "NOAA": 4
+        "NOAA": 3
       },
       "tickets_open": 0,
       "tickets_closed": 0,
       "links_checked": 6,
       "links_reachable": 5,
       "link_reachability_pct": 83.33,
+      "total_input_tokens": 3900,
+      "total_output_tokens": 970,
+      "total_tokens": 4870,
+      "total_cost_usd": 0.02625,
       "eval_counts": {
-        "pass": 4,
+        "pass": 3,
         "partial": 0,
         "fail": 0,
         "pending_review": 0
@@ -349,6 +398,10 @@
       "links_checked": 1,
       "links_reachable": 1,
       "link_reachability_pct": 100.0,
+      "total_input_tokens": 7300,
+      "total_output_tokens": 1810,
+      "total_tokens": 9110,
+      "total_cost_usd": 0.04905,
       "eval_counts": {
         "pass": 2,
         "partial": 0,
@@ -377,69 +430,7 @@
     },
     "neptune_graph_id_configured": false
   },
-  "live_link_probe": {
-    "live_links_checked": 8,
-    "live_links_reachable": 4,
-    "live_link_reachability_pct": 50.0,
-    "details": [
-      {
-        "dataset_id": "dataset_d9589587_082b_4e24_b181_ff5f9ca7396a_36176",
-        "url": "https://www.ncei.noaa.gov/contact",
-        "status_code": null,
-        "reachable": false,
-        "error": "ConnectionError"
-      },
-      {
-        "dataset_id": "dataset_c5ca9c4b_503b_4efc_849c_d2a498cdca19_36191",
-        "url": "https://www.ncei.noaa.gov/archive/accession/0284458",
-        "status_code": 200,
-        "reachable": true,
-        "error": ""
-      },
-      {
-        "dataset_id": "dataset_fed33096_8b23_4a6b_9045_bd795962d06b_11120",
-        "url": "https://www.ncei.noaa.gov/data/oceans/ghrsst/L3C/PACIFIC/H08/STAR/",
-        "status_code": 200,
-        "reachable": true,
-        "error": ""
-      },
-      {
-        "dataset_id": "dataset_d709d4bb_98c0_4421_83e7_e961d21fddf1_36271",
-        "url": "https://www.ncei.noaa.gov/archive/accession/GHRSST-AVHRR_OI-NCEI-L4-GLOB",
-        "status_code": 200,
-        "reachable": true,
-        "error": ""
-      },
-      {
-        "dataset_id": "dataset_fed33096_8b23_4a6b_9045_bd795962d06b_11120",
-        "url": "https://doi.org/10.25921/p1y5-yv98",
-        "status_code": 200,
-        "reachable": true,
-        "error": ""
-      },
-      {
-        "dataset_id": "dataset_c5ca9c4b_503b_4efc_849c_d2a498cdca19_36191",
-        "url": "https://www.ncei.noaa.gov/archive/accession/oas/284458",
-        "status_code": null,
-        "reachable": false,
-        "error": "ReadTimeout"
-      },
-      {
-        "dataset_id": "dataset_d9589587_082b_4e24_b181_ff5f9ca7396a_36176",
-        "url": "https://www.ncei.noaa.gov/archive/accession/download/281058",
-        "status_code": null,
-        "reachable": false,
-        "error": "ReadTimeout"
-      },
-      {
-        "dataset_id": "dataset_d709d4bb_98c0_4421_83e7_e961d21fddf1_36271",
-        "url": "https://www.ncei.noaa.gov/thredds-ocean/catalog/ghrsst/L4/GLOB/NCEI/AVHRR_OI/catalog.html",
-        "status_code": null,
-        "reachable": false,
-        "error": "ReadTimeout"
-      }
-    ]
-  },
+  "live_link_probe": null,
   "before_after_comparison": {
     "compare_by": "run_tag",
     "initiator_scope": "real user + developer/tester",
@@ -471,6 +462,10 @@
       "links_checked": 17,
       "links_reachable": 15,
       "link_reachability_pct": 88.24,
+      "total_input_tokens": 18200,
+      "total_output_tokens": 4380,
+      "total_tokens": 22580,
+      "total_cost_usd": 0.1203,
       "eval_counts": {
         "pass": 6,
         "partial": 1,
@@ -502,6 +497,10 @@
       "links_checked": 12,
       "links_reachable": 12,
       "link_reachability_pct": 100.0,
+      "total_input_tokens": 19500,
+      "total_output_tokens": 4850,
+      "total_tokens": 24350,
+      "total_cost_usd": 0.13125,
       "eval_counts": {
         "pass": 5,
         "partial": 0,

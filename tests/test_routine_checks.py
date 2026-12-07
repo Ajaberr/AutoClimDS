@@ -116,6 +116,60 @@ class TestRoutineChecks(unittest.TestCase):
         self.assertIn("Agents/v3/Agents/metrics_report.py", expanded)
         self.assertIn("Agents/v3/Agents/evaluation_agent.py", expanded)
 
+    def test_token_cost_unification_and_csv_import(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            db_path = str(Path(tmp) / "tok_ledger.db")
+            csv_path = Path(tmp) / "token_usage_log.csv"
+            csv_path.write_text(
+                "Timestamp,Email,Session_ID,Model,Input_Tokens,Output_Tokens,Total_Tokens,Cost_Est_USD,Query\n"
+                "2026-12-01T12:00:00Z,trial@columbia.edu,s-1,us.anthropic.claude-sonnet-4-5-20250929-v1:0,1000,500,1500,0.0105,Legacy query\n",
+                encoding="utf-8",
+            )
+            imported = query_ledger.import_token_usage_csv(str(csv_path), db_path=db_path)
+            self.assertEqual(imported, 1)
+            # Idempotent re-import
+            imported_again = query_ledger.import_token_usage_csv(str(csv_path), db_path=db_path)
+            self.assertEqual(imported_again, 1)
+
+            eid = query_ledger.log_query_entry(
+                query="New unified query",
+                response="OK",
+                initiator="developer/tester",
+                source="ERA5",
+                input_tokens=2000,
+                output_tokens=1000,
+                db_path=db_path,
+            )
+            rows = query_ledger.query_entries(limit=50, db_path=db_path)
+            self.assertEqual(len(rows), 2)
+            summary = query_ledger.summarize_ledger(rows, db_path=db_path)
+            self.assertEqual(summary["total_tokens"], 4500)
+            self.assertGreater(summary["total_cost_usd"], 0.02)
+            new_row = next(r for r in rows if r["entry_uuid"] == eid)
+            self.assertEqual(new_row["total_tokens"], 3000)
+
+    def test_structured_validation_badges_from_cesm_verification_agent(self):
+        try:
+            import cesm_verification_agent as cva
+        except ImportError as exc:
+            self.skipTest(f"cesm_verification_agent dependencies unavailable: {exc}")
+
+        cva.pop_validation_badges()
+        gen_out = cva.GeneralInfoValidationTool()._run("overview")
+        db_out = cva.DatabaseValidationTool()._run("both")
+        self.assertIn("[VALIDATION_BADGE] check=general_info status=pass", gen_out)
+        self.assertIn("[VALIDATION_BADGE] check=databases status=", db_out)
+
+        badges = cva.pop_validation_badges()
+        self.assertGreaterEqual(len(badges), 2)
+        src, val_items, _, _ = query_ledger.infer_source_and_validation(
+            "verify cesm databases",
+            gen_out,
+            tool_events=[{"tool": "verify_research_workflow", "output": db_out}],
+        )
+        self.assertIn("verify:general_info=pass", val_items)
+        self.assertTrue(any(v.startswith("verify:databases=") for v in val_items))
+
     def test_guides_present(self):
         dev_guide = REPO_ROOT / "docs" / "DEVELOPER_GUIDE.md"
         user_guide = REPO_ROOT / "docs" / "USER_GUIDE.md"

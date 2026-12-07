@@ -406,9 +406,21 @@ class CESMVerificationAgent(BaseTool):
 
     def _run(self, verification_query: str, run_manager: Optional[CallbackManagerForToolRun] = None) -> str:
         try:
+            pop_fn = None
+            try:
+                from cesm_verification_agent import pop_validation_badges
+                pop_validation_badges()
+                pop_fn = pop_validation_badges
+            except Exception:
+                pass
             agent = get_cesm_verification_agent()
             response = agent.invoke({"input": verification_query})
-            return response.get('output', 'No output from Verification agent')
+            out = response.get('output', 'No output from Verification agent')
+            if pop_fn:
+                badges = pop_fn()
+                if badges:
+                    out = f"{out}\n\n" + "\n".join(badges)
+            return out
         except Exception as e:
             return f" Verification agent error: {str(e)}"
 

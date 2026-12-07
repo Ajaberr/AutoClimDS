@@ -1043,46 +1043,75 @@ def admin_dashboard():
         else:
             st.info("No files found matching the selected user & session filters.")
 
-    # --- Tab 3: Usage Analytics ---
+    # --- Tab 3: Usage Analytics (Unified Query Ledger + Legacy CSV Fallback) ---
     with tab3:
         st.subheader("📊 Usage Analytics")
-        if os.path.exists(LOG_FILE):
-            col_d1, col_d2 = st.columns([1, 4])
-            with col_d1:
-                with open(LOG_FILE, "rb") as f:
-                    st.download_button("⬇️ Download Log CSV", f, "token_usage_log.csv", "text/csv")
+        ledger_rows = _query_ledger.query_entries(limit=10000) if _query_ledger else []
+        if os.path.exists(LOG_FILE) and _query_ledger:
+            if st.button("📥 Import Legacy token_usage_log.csv into Query Ledger", key="btn_import_legacy_csv"):
+                imported = _query_ledger.import_token_usage_csv(LOG_FILE)
+                st.success(f"Imported {imported} legacy row(s) into query_ledger.db.")
+                st.rerun()
+
+        if ledger_rows:
+            try:
+                import pandas as pd
+                df = pd.DataFrame([
+                    {
+                        "Timestamp": r.get("timestamp", ""),
+                        "Email": r.get("user_email") or "system",
+                        "Initiator": r.get("initiator", ""),
+                        "Source": r.get("source", ""),
+                        "Model": r.get("model_id", ""),
+                        "Run Tag": r.get("run_tag", ""),
+                        "Input_Tokens": int(r.get("input_tokens") or 0),
+                        "Output_Tokens": int(r.get("output_tokens") or 0),
+                        "Total_Tokens": int(r.get("total_tokens") or 0),
+                        "Cost_Est_USD": float(r.get("cost_usd") or 0.0),
+                        "Latency_s": float(r.get("response_time_sec") or 0.0),
+                        "Query": (r.get("query") or "")[:80],
+                    }
+                    for r in ledger_rows
+                ])
+                total_cost = float(df["Cost_Est_USD"].sum())
+                total_tokens = int(df["Total_Tokens"].sum())
+                unique_users = int(df["Email"].nunique())
+
+                m1, m2, m3 = st.columns(3)
+                m1.metric("Total Cost Est.", f"${total_cost:.4f}")
+                m2.metric("Total Tokens", f"{total_tokens:,}")
+                m3.metric("Active Users", unique_users)
+
+                col_d1, _ = st.columns([1, 4])
+                col_d1.download_button(
+                    "⬇️ Download Unified Usage CSV",
+                    df.to_csv(index=False),
+                    "unified_usage_ledger.csv",
+                    "text/csv",
+                )
+                st.divider()
+
+                c1, c2 = st.columns(2)
+                with c1:
+                    st.caption("Cost per User ($)")
+                    st.bar_chart(df.groupby("Email")["Cost_Est_USD"].sum().sort_values(ascending=False))
+                with c2:
+                    st.caption("Tokens by Model")
+                    st.bar_chart(df.groupby("Model")["Total_Tokens"].sum().sort_values(ascending=False))
+
+                st.caption("Recent Usage Log (Newest First)")
+                st.dataframe(df.head(20), use_container_width=True)
+            except ImportError:
+                st.warning("Pandas not installed for visualization.")
+        elif os.path.exists(LOG_FILE):
             try:
                 import pandas as pd
                 df = pd.read_csv(LOG_FILE)
-                if not df.empty:
-                    total_cost = df['Cost_Est_USD'].sum() if 'Cost_Est_USD' in df.columns else 0.0
-                    total_tokens = df['Total_Tokens'].sum() if 'Total_Tokens' in df.columns else 0
-                    unique_users = df['Email'].nunique() if 'Email' in df.columns else 0
-                    
-                    m1, m2, m3 = st.columns(3)
-                    m1.metric("Total Cost Est.", f"${total_cost:.4f}")
-                    m2.metric("Total Tokens", f"{total_tokens:,}")
-                    m3.metric("Active Users", unique_users)
-                    st.divider()
-                    
-                    c1, c2 = st.columns(2)
-                    with c1:
-                        st.caption("Cost per User ($)")
-                        if 'Email' in df.columns and 'Cost_Est_USD' in df.columns:
-                            st.bar_chart(df.groupby("Email")["Cost_Est_USD"].sum().sort_values(ascending=False))
-                    with c2:
-                        st.caption("Token Distribution by Model")
-                        if 'Model' in df.columns:
-                            st.bar_chart(df['Model'].value_counts())
-                            
-                    st.caption("Recent Activity Log (Newest First)")
-                    st.dataframe(df.tail(15).iloc[::-1], use_container_width=True)
-                else:
-                    st.info("Log file is empty.")
-            except ImportError:
-                st.warning("Pandas not installed for visualization.")
+                st.dataframe(df.tail(15).iloc[::-1], use_container_width=True)
+            except Exception as exc:
+                st.warning(f"Could not read legacy usage log: {exc}")
         else:
-            st.info("No usage log file found yet.")
+            st.info("No usage entries logged yet.")
 
     # --- Tab 4: System Health ---
     with tab4:
@@ -1466,9 +1495,20 @@ class SafeStreamlitCallbackHandler(BaseCallbackHandler):
         self.status = None
         self.tool_events = []
         self._active_tool = None
+        self.input_tokens = 0
+        self.output_tokens = 0
+        self.model_id = os.getenv("BEDROCK_MODEL_ID", "us.anthropic.claude-sonnet-4-5-20250929-v1:0")
     
     def on_llm_start(self, serialized: Dict[str, Any], prompts: list[str], **kwargs: Any) -> None:
         pass
+
+    def on_llm_end(self, response: Any, **kwargs: Any) -> None:
+        llm_out = getattr(response, "llm_output", None) or {}
+        usage = llm_out.get("token_usage") or {}
+        self.input_tokens += int(usage.get("input_tokens") or 0)
+        self.output_tokens += int(usage.get("output_tokens") or 0)
+        if llm_out.get("model_id"):
+            self.model_id = str(llm_out["model_id"])
 
     def on_tool_start(self, serialized: Dict[str, Any], input_str: str, **kwargs: Any) -> None:
         tool_name = serialized.get("name", "Unknown Tool")
@@ -1484,8 +1524,13 @@ class SafeStreamlitCallbackHandler(BaseCallbackHandler):
         self.status.markdown(log_entry)
 
     def on_tool_end(self, output: str, **kwargs: Any) -> None:
+        raw_out = str(output)
         if self._active_tool is not None:
-            self._active_tool["output"] = str(output)[:500]
+            badge_lines = [ln for ln in raw_out.splitlines() if "[VALIDATION_BADGE]" in ln]
+            stored = raw_out[:1500]
+            if badge_lines:
+                stored += "\n" + "\n".join(badge_lines)
+            self._active_tool["output"] = stored
             self.tool_events.append(self._active_tool)
             self._active_tool = None
         if self.status:
@@ -1959,6 +2004,17 @@ if prompt := st.chat_input("What is your research question?"):
             _ledger_uuid = None
             if _query_ledger:
                 try:
+                    _turn_in_tok = callback.input_tokens
+                    _turn_out_tok = callback.output_tokens
+                    _turn_tot_tok = _turn_in_tok + _turn_out_tok
+                    _turn_cost = _query_ledger.estimate_bedrock_cost(callback.model_id, _turn_in_tok, _turn_out_tok)
+                    _sess_tok = st.session_state.get("session_tokens", {'input': 0, 'output': 0, 'total': 0, 'cost': 0.0})
+                    _sess_tok['input'] = int(_sess_tok.get('input', 0)) + _turn_in_tok
+                    _sess_tok['output'] = int(_sess_tok.get('output', 0)) + _turn_out_tok
+                    _sess_tok['total'] = int(_sess_tok.get('total', 0)) + _turn_tot_tok
+                    _sess_tok['cost'] = round(float(_sess_tok.get('cost', 0.0)) + _turn_cost, 6)
+                    st.session_state["session_tokens"] = _sess_tok
+
                     _src, _val_items, _l_chk, _l_ok = _query_ledger.infer_source_and_validation(
                         prompt, output_text, tool_events=callback.tool_events
                     )
@@ -1973,6 +2029,11 @@ if prompt := st.chat_input("What is your research question?"):
                         success=True,
                         links_checked=_l_chk,
                         links_reachable=_l_ok,
+                        input_tokens=_turn_in_tok,
+                        output_tokens=_turn_out_tok,
+                        total_tokens=_turn_tot_tok,
+                        cost_usd=_turn_cost,
+                        model_id=callback.model_id,
                         session_id=st.session_state.get("session_id", ""),
                         user_email=st.session_state.get("user_email", ""),
                     )
@@ -1999,6 +2060,10 @@ if prompt := st.chat_input("What is your research question?"):
             _ledger_uuid = None
             if _query_ledger:
                 try:
+                    _turn_in_tok = callback.input_tokens
+                    _turn_out_tok = callback.output_tokens
+                    _turn_tot_tok = _turn_in_tok + _turn_out_tok
+                    _turn_cost = _query_ledger.estimate_bedrock_cost(callback.model_id, _turn_in_tok, _turn_out_tok)
                     _src, _val_items, _, _ = _query_ledger.infer_source_and_validation(
                         prompt, error_msg, tool_events=callback.tool_events
                     )
@@ -2014,6 +2079,11 @@ if prompt := st.chat_input("What is your research question?"):
                         response_time_sec=_elapsed_sec,
                         success=False,
                         error_message=str(e),
+                        input_tokens=_turn_in_tok,
+                        output_tokens=_turn_out_tok,
+                        total_tokens=_turn_tot_tok,
+                        cost_usd=_turn_cost,
+                        model_id=callback.model_id,
                         session_id=st.session_state.get("session_id", ""),
                         user_email=st.session_state.get("user_email", ""),
                     )

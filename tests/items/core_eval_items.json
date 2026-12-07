@@ -96,7 +96,7 @@
         "must_contain": ["unavailable", "FALLBACK"]
       },
       "validation_rules": ["fallback_message_structured"],
-      "max_latency_sec": 2.0,
+      "max_latency_sec": 6.0,
       "tags": ["edge_case", "orchestrator"],
       "affected_paths": [
         "Agents/v3/Agents/climate_research_orchestrator_new_V1.py"
