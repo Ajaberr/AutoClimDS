@@ -30,3 +30,4 @@ NasaCMRData/json_files/
 NasaCMRData/noaa_json/
 ML Model/predictions/
 KGNeptune/neptune_csvs/
+secrets.toml

@@ -64,7 +64,7 @@ def verify_password(password: str, hashed: str) -> bool:
 def load_config():
     """Load user configuration with password store support"""
     default_conf = {
-        "allowed_emails": ["ayon.roy@columbia.edu", "ar4982@columbia.edu", "trial@columbia.edu"],
+        "allowed_emails": ["ayon.roy@columbia.edu", "test@columbia.edu"],
         "admin_email": "ayon.roy@columbia.edu",
         "users": {}
     }
@@ -77,7 +77,7 @@ def load_config():
             if "users" not in data:
                 data["users"] = {}
             if "allowed_emails" not in data:
-                data["allowed_emails"] = ["ayon.roy@columbia.edu", "ar4982@columbia.edu", "trial@columbia.edu"]
+                data["allowed_emails"] = ["ayon.roy@columbia.edu", "test@columbia.edu"]
             return data
     except Exception:
         return default_conf
@@ -86,6 +86,7 @@ def save_config(config_data):
     """Save configuration (Thread-Safe)"""
     with _config_lock:
         try:
+            os.makedirs(os.path.dirname(os.path.abspath(CONFIG_FILE)), exist_ok=True)
             with open(CONFIG_FILE, 'w', encoding='utf-8') as f:
                 json.dump(config_data, f, indent=4)
         except Exception as e:
@@ -508,7 +509,17 @@ def check_login():
                 
                 # Admin Password Verification
                 if is_admin_email:
-                    correct_admin_pass = st.secrets.get("ADMIN_PASSWORD", ADMIN_DEFAULT_PASS)
+                    correct_admin_pass = os.getenv("ADMIN_PASSWORD") or ""
+                    if not correct_admin_pass:
+                        try:
+                            correct_admin_pass = st.secrets.get("ADMIN_PASSWORD") or (
+                                st.secrets.get("secrets", {}).get("ADMIN_PASSWORD")
+                                if hasattr(st.secrets, "get")
+                                else None
+                            )
+                        except Exception:
+                            correct_admin_pass = None
+                    correct_admin_pass = correct_admin_pass or ADMIN_DEFAULT_PASS
                     user_entry = config.get("users", {}).get(email, {})
                     user_hash = user_entry.get("password_hash", "")
                     
