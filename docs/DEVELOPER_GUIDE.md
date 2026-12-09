@@ -558,17 +558,23 @@ python Agents/v3/Agents/metrics_report.py --compare-by run_tag --compare-a claud
 - Outputs [`docs/reports/latest_metrics_report.md`](reports/latest_metrics_report.md) and `docs/reports/latest_metrics_report.json`.
 - Also runs automatically at the end of `load_new_datasets_to_sqlite.py` (KG updates) and in CI on commits/schedule.
 
-### 10.3 Evaluation Agent & Shared Unit-Test Library (`evaluation_agent.py` & `tests/`)
-- **Shared Item Format (with Ray):** Defined in [`tests/shared_item_format.py`](../tests/shared_item_format.py) and instantiated in [`tests/items/core_eval_items.json`](../tests/items/core_eval_items.json). Required keys: `item_id`, `title`, `category` (`kg_health`, `edge_case`, `routine`, `speed`), `source`, `query`, `expected`, `validation_rules`, `max_latency_sec`.
+### 10.3 Evaluation Agent, Climate Benchmark & Unified Spec (`evaluation_agent.py`, `benchmark_runner.py`, `tests/`)
+- **Unified Shared Item Format (with Ray):** Defined in [`tests/shared_item_format.py`](../tests/shared_item_format.py) covering BOTH Ayon's unit tests ([`tests/items/core_eval_items.json`](../tests/items/core_eval_items.json)) and Ray's 10 `climate_bench` items ([`tests/benchmark/gold.jsonl`](../tests/benchmark/gold.jsonl) & [`tests/benchmark/tasks.jsonl`](../tests/benchmark/tasks.jsonl)). See [`docs/BENCHMARK_SPEC_REVIEW.md`](BENCHMARK_SPEC_REVIEW.md) for the schema review notes.
 - **Unit-test modules:** `tests/test_kg_health.py`, `tests/test_edge_cases_unavailable_nodes.py` (mocked NASA/NOAA outages), `tests/test_routine_checks.py`, and `tests/test_speed_and_perf.py`.
-- **Run full test library:**
+- **Run full unit-test & spec-validation library:**
   ```bash
   python -m unittest discover -s tests -v
   ```
-- **Run context-aware Evaluation Agent on a commit** (selects tests from changed files/commit message and writes `system test` records into the ledger):
+- **Run context-aware Evaluation Agent on a commit** (optionally combined with Climate Benchmark scoring via `--include-benchmark`):
   ```bash
   python Agents/v3/Agents/evaluation_agent.py --commit HEAD --run-tag v3_eval
+  python Agents/v3/Agents/evaluation_agent.py --commit HEAD --include-benchmark --benchmark-judge bedrock
   ```
+- **Run Ray's 10-query Climate Benchmark directly through AutoClimDS & score `A1/A2/A3` + `combined_quality_score`:**
+  ```bash
+  python Agents/v3/Agents/benchmark_runner.py --mode orchestrator --judge bedrock --run-tag climate_bench_baseline
+  ```
+  *(Note: Amazon Bedrock marked `us.anthropic.claude-sonnet-4-5-20250929-v1:0` Legacy in `us-east-2`; `benchmark_runner.py` and `climate_research_orchestrator_new_V1.py` support active `us.anthropic.claude-haiku-4-5-20251001-v1:0` and `us.anthropic.claude-sonnet-5` / `us.anthropic.claude-opus-4-7` without deprecated `temperature` errors.)*
 - **Automated Schedule & Commit CI:** [`.github/workflows/eval_and_metrics.yml`](../.github/workflows/eval_and_metrics.yml) runs on every `push`/`pull_request` and daily at `06:00 UTC`.
 
 ### 10.4 AWS ECS / Docker Deployment Notes

@@ -1,0 +1,232 @@
+{
+  "run_tag": "eval_with_benchmark",
+  "mode": "mock",
+  "model_id": "us.anthropic.claude-haiku-4-5-20251001-v1:0",
+  "judge": "none",
+  "n_items": 2,
+  "judge_usage": null,
+  "items": [
+    {
+      "item_id": "cqa-001",
+      "submitted": true,
+      "A1_data": {
+        "precision": 1.0,
+        "recall": 0.5,
+        "f1": 0.667,
+        "extra_submitted": [],
+        "per_dataset": [
+          {
+            "gold": "OISST",
+            "importance": "core",
+            "matched": null,
+            "level": 0.0
+          },
+          {
+            "gold": "ERA5",
+            "importance": "core",
+            "matched": "ERA5",
+            "level": 1.0,
+            "matched_by": "name",
+            "fields": {
+              "role": 1.0,
+              "variables": 1.0,
+              "period": 0.0,
+              "region": 0.0,
+              "temporal_resolution": 0.0,
+              "spatial_resolution": 0.0,
+              "access": 1.0
+            }
+          }
+        ]
+      },
+      "A2_method": {
+        "score": null,
+        "note": "LLM judge off",
+        "per_decision": []
+      },
+      "A3_answer": {
+        "results_score": null,
+        "conclusions_score": null,
+        "numbers_score": null,
+        "by_type": {
+          "numeric": null,
+          "direction": null,
+          "ranking": null,
+          "pattern": null
+        },
+        "per_result": [
+          {
+            "key": "warming_rate_comparison",
+            "type": "ranking",
+            "requested": true,
+            "score": null,
+            "note": "not reported by key and judge off"
+          },
+          {
+            "key": "warming_spatial_pattern",
+            "type": "pattern",
+            "requested": true,
+            "score": null,
+            "note": "LLM judge off"
+          },
+          {
+            "key": "concurrent_trend_direction",
+            "type": "direction",
+            "requested": true,
+            "score": null,
+            "note": "not reported by key and judge off"
+          },
+          {
+            "key": "mhw_share_concurrent",
+            "type": "numeric",
+            "requested": true,
+            "score": null,
+            "numeric_class": "sensitive",
+            "note": "not reported by key and judge off"
+          },
+          {
+            "key": "frequency_duration_contrast",
+            "type": "pattern",
+            "requested": true,
+            "score": null,
+            "note": "LLM judge off"
+          },
+          {
+            "key": "concurrence_hotspot",
+            "type": "pattern",
+            "requested": true,
+            "score": null,
+            "note": "LLM judge off"
+          },
+          {
+            "key": "sst_basin_trend",
+            "type": "numeric",
+            "requested": false,
+            "score": null,
+            "numeric_class": "sensitive",
+            "note": "not reported by key and judge off"
+          }
+        ],
+        "per_conclusion": []
+      },
+      "log_check": {
+        "status": "clean",
+        "hits": []
+      },
+      "combined_quality_score": 0.734,
+      "success": true,
+      "response_time_sec": 0.001
+    },
+    {
+      "item_id": "cqa-002",
+      "submitted": true,
+      "A1_data": {
+        "precision": 1.0,
+        "recall": 0.4,
+        "f1": 0.571,
+        "extra_submitted": [],
+        "per_dataset": [
+          {
+            "gold": "JPL GRACE/GRACE-FO Mascon CRI",
+            "importance": "core",
+            "matched": null,
+            "level": 0.0
+          },
+          {
+            "gold": "ERA5",
+            "importance": "core",
+            "matched": "ERA5",
+            "level": 1.0,
+            "matched_by": "name",
+            "fields": {
+              "role": 0.0,
+              "variables": 0.333,
+              "period": 0.0,
+              "region": 0.0,
+              "temporal_resolution": 0.0,
+              "spatial_resolution": 0.0,
+              "access": 1.0
+            }
+          },
+          {
+            "gold": "JPL GRACE/GRACE-FO Gridded-AOD1B (GAD)",
+            "importance": "supporting",
+            "matched": null,
+            "level": 0.0
+          }
+        ]
+      },
+      "A2_method": {
+        "score": null,
+        "note": "LLM judge off",
+        "per_decision": []
+      },
+      "A3_answer": {
+        "results_score": null,
+        "conclusions_score": null,
+        "numbers_score": null,
+        "by_type": {
+          "numeric": null,
+          "direction": null,
+          "ranking": null,
+          "pattern": null
+        },
+        "per_result": [
+          {
+            "key": "tws_mode1_variance",
+            "type": "numeric",
+            "requested": true,
+            "score": null,
+            "numeric_class": "sensitive",
+            "note": "not reported by key and judge off"
+          },
+          {
+            "key": "ocean_mode1_variance",
+            "type": "numeric",
+            "requested": true,
+            "score": null,
+            "numeric_class": "sensitive",
+            "note": "not reported by key and judge off"
+          },
+          {
+            "key": "wind_dominated_regions",
+            "type": "pattern",
+            "requested": true,
+            "score": null,
+            "note": "LLM judge off"
+          },
+          {
+            "key": "slf_explained_variance_median",
+            "type": "numeric",
+            "requested": true,
+            "score": null,
+            "numeric_class": "sensitive",
+            "note": "not reported by key and judge off"
+          },
+          {
+            "key": "contribution_ranking",
+            "type": "ranking",
+            "requested": true,
+            "score": null,
+            "note": "not reported by key and judge off"
+          },
+          {
+            "key": "residual_location",
+            "type": "pattern",
+            "requested": true,
+            "score": null,
+            "note": "LLM judge off"
+          }
+        ],
+        "per_conclusion": []
+      },
+      "log_check": {
+        "status": "clean",
+        "hits": []
+      },
+      "combined_quality_score": 0.657,
+      "success": true,
+      "response_time_sec": 0.0
+    }
+  ]
+}

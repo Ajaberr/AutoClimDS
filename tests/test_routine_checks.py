@@ -136,6 +136,7 @@ class TestRoutineChecks(unittest.TestCase):
                 response="OK",
                 initiator="developer/tester",
                 source="ERA5",
+                model_id="us.anthropic.claude-sonnet-4-5-20250929-v1:0",
                 input_tokens=2000,
                 output_tokens=1000,
                 db_path=db_path,
@@ -169,6 +170,50 @@ class TestRoutineChecks(unittest.TestCase):
         )
         self.assertIn("verify:general_info=pass", val_items)
         self.assertTrue(any(v.startswith("verify:databases=") for v in val_items))
+
+    def test_ray_benchmark_gold_validates_under_shared_spec(self):
+        gold_path = REPO_ROOT / "tests" / "benchmark" / "gold.jsonl"
+        self.assertTrue(gold_path.exists(), "tests/benchmark/gold.jsonl must exist")
+        gold_items = load_shared_items(gold_path)
+        self.assertEqual(len(gold_items), 10)
+        self.assertEqual([g["item_id"] for g in gold_items][0], "cqa-001")
+
+    def test_benchmark_runner_mock_pipeline_and_combined_report(self):
+        import benchmark_runner
+        with tempfile.TemporaryDirectory() as tmp:
+            db_path = str(Path(tmp) / "bench_ledger.db")
+            kg_path = str(Path(tmp) / "bench_kg.db")
+            sub_path = Path(tmp) / "answers.jsonl"
+            score_path = Path(tmp) / "score_answers.json"
+            rep_md = str(Path(tmp) / "bench_report.md")
+            rep_json = str(Path(tmp) / "bench_report.json")
+            sqlite3.connect(kg_path).close()
+
+            out = benchmark_runner.run_benchmark_suite(
+                mode="mock",
+                judge_spec="none",
+                run_tag="mock_bench_test",
+                max_items=3,
+                ledger_db_path=db_path,
+                sub_out_path=sub_path,
+                score_out_path=score_path,
+                report_md_path=rep_md,
+                report_json_path=rep_json,
+                write_ledger=True,
+            )
+            self.assertEqual(out["n_items"], 3)
+            self.assertTrue(sub_path.exists())
+            self.assertTrue(score_path.exists())
+
+            rep, md = metrics_report.write_report(
+                output_md=rep_md,
+                output_json=rep_json,
+                ledger_db_path=db_path,
+                kg_db_path=kg_path,
+            )
+            self.assertIsNotNone(rep.get("benchmark_baseline"))
+            self.assertEqual(rep["benchmark_baseline"]["n_items"], 3)
+            self.assertIn("Climate Benchmark Baseline", md)
 
     def test_guides_present(self):
         dev_guide = REPO_ROOT / "docs" / "DEVELOPER_GUIDE.md"

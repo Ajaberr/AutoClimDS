@@ -115,6 +115,13 @@ def init_ledger(db_path: Optional[str] = None) -> str:
                 output_tokens INTEGER DEFAULT 0,
                 total_tokens INTEGER DEFAULT 0,
                 cost_usd REAL DEFAULT 0.0,
+                a1_f1 REAL DEFAULT NULL,
+                a2_score REAL DEFAULT NULL,
+                a3_results_score REAL DEFAULT NULL,
+                a3_conclusions_score REAL DEFAULT NULL,
+                a3_numbers_score REAL DEFAULT NULL,
+                combined_quality_score REAL DEFAULT NULL,
+                log_check_status TEXT DEFAULT '',
                 metadata_json TEXT DEFAULT '{}'
             )
             """
@@ -128,6 +135,13 @@ def init_ledger(db_path: Optional[str] = None) -> str:
             ("output_tokens", "INTEGER DEFAULT 0"),
             ("total_tokens", "INTEGER DEFAULT 0"),
             ("cost_usd", "REAL DEFAULT 0.0"),
+            ("a1_f1", "REAL DEFAULT NULL"),
+            ("a2_score", "REAL DEFAULT NULL"),
+            ("a3_results_score", "REAL DEFAULT NULL"),
+            ("a3_conclusions_score", "REAL DEFAULT NULL"),
+            ("a3_numbers_score", "REAL DEFAULT NULL"),
+            ("combined_quality_score", "REAL DEFAULT NULL"),
+            ("log_check_status", "TEXT DEFAULT ''"),
         ):
             if col_name not in existing_cols:
                 conn.execute(f"ALTER TABLE query_ledger ADD COLUMN {col_name} {col_def}")
@@ -186,21 +200,21 @@ def infer_source_and_validation(
     haystack = f"{combined}\n{tool_blob}"
 
     source_rules = [
-        ("FloodNet", ("floodnet", "flood_depth", "flood sensor")),
-        ("FloodSimBench", ("floodsimbench", "chrimerss/floodsimbench")),
-        ("MRMS", ("mrms", "multi-radar", "nssl", "qpe", "mesh")),
-        ("US311", ("311", "socrata", "service request")),
-        ("FEMA", ("fema", "openfema", "disasternumber", "disaster declarations")),
-        ("ERA5", ("era5", "cdsapi", "copernicus", "reanalysis-era5")),
-        ("CMIP6", ("cmip6", "esgf", "ssp245", "ssp585", "cesm")),
-        ("NASA_CMR", ("nasa", "cmr", "earthdata", "modis", "goes", "landsat")),
-        ("NOAA", ("noaa", "onestop", "ncdc", "cdo")),
-        ("SemanticScholar", ("semantic scholar", "literature", "arxiv", "paper")),
-        ("KG_Health", ("knowledge graph", "neptune", "opencypher", "climate_knowledge_graph")),
+        ("FloodNet", (r"\bfloodnet\b", r"\bflood_depth\b", r"flood sensor")),
+        ("FloodSimBench", (r"\bfloodsimbench\b", r"chrimerss/floodsimbench")),
+        ("MRMS", (r"\bmrms\b", r"multi-radar", r"\bnssl\b", r"\bqpe\b")),
+        ("US311", (r"\b(?:nyc|chicago|sf|austin|city|us)?\s*311\b", r"\bsocrata\b", r"service request")),
+        ("FEMA", (r"\bfema\b", r"\bopenfema\b", r"disasternumber", r"disaster declarations")),
+        ("ERA5", (r"\bera5\b", r"\bcdsapi\b", r"\bcopernicus\b", r"reanalysis-era5")),
+        ("CMIP6", (r"\bcmip6\b", r"\besgf\b", r"\bssp245\b", r"\bssp585\b", r"\bcesm\b")),
+        ("NASA_CMR", (r"\bnasa\b", r"\bcmr\b", r"\bearthdata\b", r"\bmodis\b", r"\bgoes\b", r"\blandsat\b", r"\bgrace\b")),
+        ("NOAA", (r"\bnooa\b", r"\bnoaa\b", r"\bonestop\b", r"\bncdc\b", r"\bncei\b", r"\boisst\b", r"\bghcn\b", r"\bushcn\b", r"\bnclimgrid\b")),
+        ("SemanticScholar", (r"semantic scholar", r"\barxiv\b")),
+        ("KG_Health", (r"knowledge graph", r"\bneptune\b", r"\bopencypher\b", r"climate_knowledge_graph")),
     ]
     inferred_source = "General"
-    for label, keywords in source_rules:
-        if any(k in haystack for k in keywords):
+    for label, patterns in source_rules:
+        if any(re.search(pat, haystack) for pat in patterns):
             inferred_source = label
             break
 
@@ -262,6 +276,13 @@ def log_query_entry(
     output_tokens: int = 0,
     total_tokens: Optional[int] = None,
     cost_usd: Optional[float] = None,
+    a1_f1: Optional[float] = None,
+    a2_score: Optional[float] = None,
+    a3_results_score: Optional[float] = None,
+    a3_conclusions_score: Optional[float] = None,
+    a3_numbers_score: Optional[float] = None,
+    combined_quality_score: Optional[float] = None,
+    log_check_status: str = "",
     session_id: str = "",
     user_email: str = "",
     model_id: str = "",
@@ -299,8 +320,10 @@ def log_query_entry(
                 model_id, run_tag, commit_sha, query, response, validation_items_shown,
                 evaluation, evaluation_notes, user_feedback, ticket_status, ticket_comment,
                 response_time_sec, success, error_message, links_checked, links_reachable,
-                input_tokens, output_tokens, total_tokens, cost_usd, metadata_json
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                input_tokens, output_tokens, total_tokens, cost_usd,
+                a1_f1, a2_score, a3_results_score, a3_conclusions_score, a3_numbers_score,
+                combined_quality_score, log_check_status, metadata_json
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 eid,
@@ -329,6 +352,13 @@ def log_query_entry(
                 out_tok,
                 tot_tok,
                 calc_cost,
+                a1_f1,
+                a2_score,
+                a3_results_score,
+                a3_conclusions_score,
+                a3_numbers_score,
+                combined_quality_score,
+                log_check_status or "",
                 meta_json,
             ),
         )
@@ -599,6 +629,13 @@ def import_ledger_jsonl(input_path: str, db_path: Optional[str] = None) -> int:
                 output_tokens=item.get("output_tokens", 0),
                 total_tokens=item.get("total_tokens"),
                 cost_usd=item.get("cost_usd"),
+                a1_f1=item.get("a1_f1"),
+                a2_score=item.get("a2_score"),
+                a3_results_score=item.get("a3_results_score"),
+                a3_conclusions_score=item.get("a3_conclusions_score"),
+                a3_numbers_score=item.get("a3_numbers_score"),
+                combined_quality_score=item.get("combined_quality_score"),
+                log_check_status=item.get("log_check_status", ""),
                 session_id=item.get("session_id", ""),
                 user_email=item.get("user_email", ""),
                 model_id=item.get("model_id", ""),

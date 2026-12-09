@@ -247,8 +247,8 @@ def get_us_311_agent():
     return WorkingMockAgent()
 
 
-BEDROCK_REGION = "us-east-2"
-BEDROCK_MODEL_ID = "us.anthropic.claude-sonnet-4-5-20250929-v1:0"
+BEDROCK_REGION = os.getenv("BEDROCK_REGION", "us-east-2")
+BEDROCK_MODEL_ID = os.getenv("BEDROCK_MODEL_ID", "us.anthropic.claude-haiku-4-5-20251001-v1:0")
 
 # Shared conversation context for LAMBDA repair loop
 _LAMBDA_CONTEXT: list = []
@@ -284,20 +284,37 @@ class BedrockClaudeLLM(BaseLLM):
         prompt = prompts[0]
 
         try:
-            body = json.dumps({
+            payload = {
                 "anthropic_version": "bedrock-2023-05-31",
                 "max_tokens": 4096,
                 "messages": [{"role": "user", "content": prompt}],
-                "temperature": 0.1,
-                "stop_sequences": stop_sequences
-            })
-            
-            response = self.bedrock.invoke_model(modelId=self.model_id, body=body)
-            # Capture headers for usage if available, but for Claude 3/Sonnet, usage is often in the body or headers
-            # Note: As of early 2024, Bedrock InvokeModel API might return usage in headers 'x-amzn-bedrock-input-token-count'
-            
+                "stop_sequences": stop_sequences,
+            }
+            if not any(tag in (self.model_id or "").lower() for tag in ("claude-5", "sonnet-5", "opus-5", "opus-4-7")):
+                payload["temperature"] = 0.1
+            try:
+                response = self.bedrock.invoke_model(modelId=self.model_id, body=json.dumps(payload))
+            except Exception as exc:
+                if "temperature" in payload and ("temperature" in str(exc).lower() or "deprecated" in str(exc).lower()):
+                    payload.pop("temperature", None)
+                    response = self.bedrock.invoke_model(modelId=self.model_id, body=json.dumps(payload))
+                elif "Legacy" in str(exc) or "ResourceNotFoundException" in type(exc).__name__:
+                    fallback_id = os.getenv("BEDROCK_FALLBACK_MODEL_ID", "us.anthropic.claude-haiku-4-5-20251001-v1:0")
+                    if self.model_id != fallback_id:
+                        self.model_id = fallback_id
+                        response = self.bedrock.invoke_model(modelId=self.model_id, body=json.dumps(payload))
+                    else:
+                        raise
+                else:
+                    raise
+
             response_body = json.loads(response["body"].read())
-            output_text = response_body["content"][0]["text"].strip()
+            text_blocks = [
+                b.get("text", "")
+                for b in response_body.get("content", [])
+                if isinstance(b, dict) and b.get("type") == "text"
+            ]
+            output_text = ("\n".join(text_blocks) if text_blocks else response_body["content"][0].get("text", "")).strip()
             
             # Attempt to get token usage from headers or response body
             # Claude 3 on Bedrock usually has usage in the response body now or headers

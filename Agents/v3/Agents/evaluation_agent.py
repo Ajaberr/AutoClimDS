@@ -335,6 +335,14 @@ def _cli():
     parser.add_argument("--run-tag", help="Tag for before/after comparison")
     parser.add_argument("--model-id", help="Model ID to tag on ledger entries")
     parser.add_argument("--dry-run", action="store_true", help="Select and run tests without writing to ledger")
+    parser.add_argument(
+        "--include-benchmark",
+        action="store_true",
+        help="Also run Climate Benchmark items via benchmark_runner and compute combined quality score",
+    )
+    parser.add_argument("--benchmark-mode", choices=["orchestrator", "mock"], default="orchestrator")
+    parser.add_argument("--benchmark-judge", default="bedrock")
+    parser.add_argument("--benchmark-max-items", type=int)
     args = parser.parse_args()
 
     summary = run_selected_tests_and_log(
@@ -347,6 +355,25 @@ def _cli():
         run_tag=args.run_tag,
         model_id=args.model_id,
     )
+    if args.include_benchmark:
+        import benchmark_runner
+        bench_out = benchmark_runner.run_benchmark_suite(
+            mode=args.benchmark_mode,
+            judge_spec=args.benchmark_judge,
+            model_id=args.model_id or benchmark_runner.DEFAULT_ACTIVE_MODEL,
+            run_tag=args.run_tag or "eval_with_benchmark",
+            max_items=args.benchmark_max_items,
+            ledger_db_path=args.ledger_db,
+            write_ledger=not args.dry_run,
+        )
+        comb_vals = [it["combined_quality_score"] for it in bench_out["items"] if it.get("combined_quality_score") is not None]
+        unit_pass_rate = (summary["passed"] / summary["total_executed"]) if summary["total_executed"] else 1.0
+        bench_mean = (sum(comb_vals) / len(comb_vals)) if comb_vals else 0.0
+        summary["benchmark"] = {
+            "n_items": bench_out["n_items"],
+            "mean_combined_benchmark_score": round(bench_mean, 3),
+            "unified_eval_plus_benchmark_score": round(0.5 * unit_pass_rate + 0.5 * bench_mean, 3),
+        }
     print(json.dumps(summary, indent=2))
     if summary["failed"] > 0:
         sys.exit(1)

@@ -347,6 +347,59 @@ def generate_report_data(
         compare_initiators=compare_initiators,
     )
 
+    benchmark_rows = [
+        e for e in entries
+        if e.get("a1_f1") is not None or e.get("combined_quality_score") is not None
+    ]
+    benchmark_baseline: Optional[Dict[str, Any]] = None
+    if benchmark_rows:
+        # Keep latest entry per benchmark item_id cleanly
+        latest_by_item: Dict[str, Dict[str, Any]] = {}
+        for row in benchmark_rows:
+            meta = row.get("metadata") or {}
+            iid = str(meta.get("benchmark_item_id") or "")
+            if not iid:
+                m = __import__("re").search(r"\b(cqa-\d+)\b", row.get("query", ""))
+                iid = m.group(1) if m else row.get("entry_uuid", "")[:12]
+            if iid not in latest_by_item:
+                latest_by_item[iid] = row
+        ordered_items = sorted(latest_by_item.items(), key=lambda kv: kv[0])
+
+        def _avg_field(field: str) -> Optional[float]:
+            vals = [float(r[field]) for _, r in ordered_items if r.get(field) is not None]
+            return round(sum(vals) / len(vals), 3) if vals else None
+
+        b_rows = [r for _, r in ordered_items]
+        b_sum = query_ledger.summarize_ledger(entries=b_rows)
+        benchmark_baseline = {
+            "n_items": len(ordered_items),
+            "success_rate": b_sum["success_rate"],
+            "avg_response_time_sec": b_sum["avg_response_time_sec"],
+            "mean_a1_f1": _avg_field("a1_f1"),
+            "mean_a2_score": _avg_field("a2_score"),
+            "mean_a3_results_score": _avg_field("a3_results_score"),
+            "mean_a3_conclusions_score": _avg_field("a3_conclusions_score"),
+            "mean_a3_numbers_score": _avg_field("a3_numbers_score"),
+            "mean_combined_quality_score": _avg_field("combined_quality_score"),
+            "items": [
+                {
+                    "item_id": iid,
+                    "source": r.get("source", ""),
+                    "a1_f1": r.get("a1_f1"),
+                    "a2_score": r.get("a2_score"),
+                    "a3_results_score": r.get("a3_results_score"),
+                    "a3_conclusions_score": r.get("a3_conclusions_score"),
+                    "a3_numbers_score": r.get("a3_numbers_score"),
+                    "combined_quality_score": r.get("combined_quality_score"),
+                    "log_check_status": r.get("log_check_status", ""),
+                    "success": r.get("success", False),
+                    "response_time_sec": r.get("response_time_sec", 0.0),
+                    "run_tag": r.get("run_tag", ""),
+                }
+                for iid, r in ordered_items
+            ],
+        }
+
     report: Dict[str, Any] = {
         "generated_at": _utc_now_iso(),
         "commit_sha": query_ledger._current_commit_sha(),
@@ -356,6 +409,7 @@ def generate_report_data(
         "kg_coverage": {k: v for k, v in kg_cov.items() if k != "sample_urls"},
         "live_link_probe": live_links,
         "before_after_comparison": comparison,
+        "benchmark_baseline": benchmark_baseline,
         "baseline_diff": None,
     }
 
@@ -465,12 +519,37 @@ def render_markdown_report(report: Dict[str, Any]) -> str:
             ]
         )
 
+    bb = report.get("benchmark_baseline")
+    if bb:
+        def _fmt_sc(val: Any) -> str:
+            return "—" if val is None else f"{val:.3f}"
+
+        lines.extend(
+            [
+                "## 6. Climate Benchmark Baseline (`A1` / `A2` / `A3` + Operational Metrics)",
+                "",
+                f"- **Items Evaluated:** {bb['n_items']} | **Benchmark Success Rate:** {bb['success_rate']}% | **Avg Response Time:** {bb['avg_response_time_sec']}s",
+                f"- **Mean Scores:** `A1 F1={_fmt_sc(bb['mean_a1_f1'])}` | `A2={_fmt_sc(bb['mean_a2_score'])}` | `A3 Results={_fmt_sc(bb['mean_a3_results_score'])}` | `A3 Conclusions={_fmt_sc(bb['mean_a3_conclusions_score'])}` | `A3 Numbers={_fmt_sc(bb['mean_a3_numbers_score'])}` | **Combined Quality=`{_fmt_sc(bb['mean_combined_quality_score'])}`**",
+                "",
+                "| Item | A1 F1 | A2 Method | A3 Results | A3 Conclusions | A3 Numbers | Combined | Success | Latency (s) | Log Check |",
+                "| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :--- |",
+            ]
+        )
+        for it in bb["items"]:
+            lines.append(
+                f"| `{it['item_id']}` | {_fmt_sc(it['a1_f1'])} | {_fmt_sc(it['a2_score'])} | "
+                f"{_fmt_sc(it['a3_results_score'])} | {_fmt_sc(it['a3_conclusions_score'])} | "
+                f"{_fmt_sc(it['a3_numbers_score'])} | {_fmt_sc(it['combined_quality_score'])} | "
+                f"{'yes' if it['success'] else 'no'} | {it['response_time_sec']}s | `{it['log_check_status'] or 'none'}` |"
+            )
+        lines.append("")
+
     bdiff = report.get("baseline_diff")
     if bdiff:
         d = bdiff["deltas"]
         lines.extend(
             [
-                "## 6. Snapshot Diff vs Previous Baseline Report",
+                "## 7. Snapshot Diff vs Previous Baseline Report",
                 "",
                 f"- Baseline timestamp: `{bdiff['baseline_generated_at']}`",
                 f"- Deltas: queries `{d['total_queries']:+d}`, success `{d['success_rate_pp']:+.2f} pp`, "
