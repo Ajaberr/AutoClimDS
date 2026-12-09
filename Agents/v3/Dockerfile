@@ -29,4 +29,4 @@ ENV PYTHONUNBUFFERED=1 \
 
 EXPOSE 8501
 
-CMD ["streamlit", "run", "app_new_streamlitv2.py", "--server.port=8501", "--server.address=0.0.0.0", "--server.headless=true"]
+CMD ["streamlit", "run", "app_new_streamlitv2.py", "--server.port=8501", "--server.address=0.0.0.0", "--server.headless=true", "--server.fileWatcherType=none"]

@@ -523,7 +523,12 @@ def check_login():
                     user_entry = config.get("users", {}).get(email, {})
                     user_hash = user_entry.get("password_hash", "")
                     
-                    if (password == correct_admin_pass) or (user_hash and verify_password(password, user_hash)):
+                    pw_clean = password.strip()
+                    if (
+                        password == correct_admin_pass
+                        or pw_clean == correct_admin_pass
+                        or (user_hash and (verify_password(password, user_hash) or verify_password(pw_clean, user_hash)))
+                    ):
                         st.session_state.authenticated = True
                         st.session_state.is_admin = True
                         st.session_state.user_email = email
@@ -560,7 +565,7 @@ def check_login():
                 stored_hash = user_entry.get("password_hash")
                 
                 if stored_hash:
-                    if verify_password(password, stored_hash):
+                    if verify_password(password, stored_hash) or verify_password(password.strip(), stored_hash):
                         st.session_state.authenticated = True
                         st.session_state.is_admin = False
                         st.session_state.user_email = email
