@@ -6,6 +6,15 @@ Agents/.streamlit/secrets.toml
 **/*.pyo
 Agents/sessions/
 Agents/logs/
+Agents/cmip6_out/
+Agents/era5_data/
+Agents/fema_data/
+Agents/floodnet_downloads/
+Agents/floodsimbench_downloads/
+Agents/mrms_downloads/
+Agents/outputs/
+Agents/scholar_downloads/
+Agents/us_311_data/
 Agents/query_ledger.db
 Agents/token_usage_log.csv
 .venv/
