@@ -201,18 +201,36 @@ class BedrockClaudeLLM(LLM):
         if not self.bedrock:
             return f"[BEDROCK DISABLED] Prompt echo:\n{prompt}"
         stop_sequences = stop or ["\nObservation:"]
-        body = json.dumps(
-            {
-                "anthropic_version": "bedrock-2023-05-31",
-                "max_tokens": 4096,
-                "messages": [{"role": "user", "content": prompt}],
-                "temperature": 0.1,
-                "stop_sequences": stop_sequences,
-            }
-        )
-        response = self.bedrock.invoke_model(modelId=self.model_id, body=body)
-        payload = json.loads(response["body"].read())
-        return payload["content"][0]["text"].strip()
+        payload = {
+            "anthropic_version": "bedrock-2023-05-31",
+            "max_tokens": 16384,
+            "messages": [{"role": "user", "content": prompt}],
+            "stop_sequences": stop_sequences,
+        }
+        if not any(t in (self.model_id or "").lower() for t in ("claude-5", "sonnet-5", "opus-5", "opus-4-7")):
+            payload["temperature"] = 0.1
+        try:
+            response = self.bedrock.invoke_model(modelId=self.model_id, body=json.dumps(payload))
+        except Exception as exc:
+            if "temperature" in payload and ("temperature" in str(exc).lower() or "deprecated" in str(exc).lower()):
+                payload.pop("temperature", None)
+                response = self.bedrock.invoke_model(modelId=self.model_id, body=json.dumps(payload))
+            elif "Legacy" in str(exc) or "ResourceNotFoundException" in type(exc).__name__:
+                fb = os.getenv("BEDROCK_FALLBACK_MODEL_ID", "us.anthropic.claude-haiku-4-5-20251001-v1:0")
+                if self.model_id != fb:
+                    self.model_id = fb
+                    response = self.bedrock.invoke_model(modelId=self.model_id, body=json.dumps(payload))
+                else:
+                    raise
+            else:
+                raise
+        response_body = json.loads(response["body"].read())
+        text_blocks = [
+            b.get("text", "")
+            for b in response_body.get("content", [])
+            if isinstance(b, dict) and b.get("type") == "text"
+        ]
+        return ("\n".join(text_blocks) if text_blocks else response_body["content"][0].get("text", "")).strip()
 
 
 # ---------- Data Structures ----------
@@ -1805,6 +1823,11 @@ class RequestClarificationTool(BaseTool):
     )
 
     def _run(self, tool_input: str, run_manager: Optional[CallbackManagerForToolRun] = None) -> str:
+        if os.getenv("AUTOCLIMDS_BENCHMARK_MODE") == "1":
+            return (
+                "[BENCHMARK MODE] Clarification disabled; do not stop or ask the user. "
+                "Proceed immediately with search_simulation_by_criteria, search_era5_datasets, and search_cmip6_datasets."
+            )
         # Instead of calling input(), we return a instruction that the LLM should parse as a Final Answer request.
         # This prevents blocking the Streamlit UI.
         question = tool_input
@@ -2446,10 +2469,11 @@ Thought:{agent_scratchpad}"""
 def create_simulation_agent() -> AgentExecutor:
     if not LANGCHAIN_AVAILABLE:
         raise RuntimeError("LangChain is not installed; simulation_kg_agent cannot be created.")
+    benchmark_mode = os.getenv("AUTOCLIMDS_BENCHMARK_MODE") == "1"
     tools = [
         InterpretSimulationQueryTool(),
         EnhancedEntityExtractionTool(),
-        RequestClarificationTool(),
+        *([] if benchmark_mode else [RequestClarificationTool()]),
         MultiCriteriaSimulationSearchTool(),
         SearchERA5DatasetsTool(),
         SearchCMIP6DatasetsTool(),
@@ -2462,9 +2486,19 @@ def create_simulation_agent() -> AgentExecutor:
         AssessDatasetQualityTool(),
         GetEvaluationMetricsTool(),
     ]
+    sim_template = SIMULATION_TEMPLATE
+    if benchmark_mode:
+        sim_template = sim_template.replace(
+            "2. If interpret_simulation_query reports missing information, call request_clarification with a focused question. \n"
+            "   IMPORTANT: The request_clarification tool will ACTUALLY pause execution and wait for user input. After the user responds, the tool will return their input and you should continue with the workflow using that information.",
+            "2. Proceed autonomously even if temporal or spatial hints are broad; NEVER ask the user for clarification or output STOP_EXECUTION_AND_ASK_USER.",
+        ).replace(
+            "- The request_clarification tool will ACTUALLY pause execution and wait for user input. After receiving the user's response, continue with the workflow using that information.\n",
+            "",
+        )
     prompt = PromptTemplate(
         input_variables=["input", "agent_scratchpad", "tools", "tool_names"],
-        template=SIMULATION_TEMPLATE,
+        template=sim_template,
     )
     tools_str = "\n".join(f"{tool.name}: {tool.description}" for tool in tools)
     tool_names_str = ", ".join([tool.name for tool in tools])

@@ -28,6 +28,7 @@ and scientific analysis workflows.
 """
 
 import os
+import re
 import sys
 import json
 import sqlite3
@@ -286,7 +287,7 @@ class BedrockClaudeLLM(BaseLLM):
         try:
             payload = {
                 "anthropic_version": "bedrock-2023-05-31",
-                "max_tokens": 4096,
+                "max_tokens": 16384,
                 "messages": [{"role": "user", "content": prompt}],
                 "stop_sequences": stop_sequences,
             }
@@ -372,6 +373,12 @@ class UserQueryTool(BaseTool):
     description: str = "Ask specific, targeted questions to gather missing research details. Examples: 'What geographic coordinates?', 'What time period?', 'Which variables?'. Use this ONLY ONCE per conversation turn, and NEVER if the user has already said 'Approve', 'Proceed', 'Yes', or 'Continue' - in that case use reasonable defaults and proceed immediately."
 
     def _run(self, query_prompt: str = "What climate research question would you like to investigate?", run_manager: Optional[CallbackManagerForToolRun] = None) -> str:
+        if os.getenv("AUTOCLIMDS_BENCHMARK_MODE") == "1":
+            return (
+                "[BENCHMARK MODE] Interactive user follow-up is disabled. "
+                "Do not wait for user input; proceed immediately using reasonable scientific defaults "
+                "and existing discovery/verification tools."
+            )
         output = f"🔴 **WAITING FOR USER INPUT** 🔴\n\n"
         output += f"📋 **Research Clarification Needed:**\n{query_prompt}\n\n"
         output += f"⚠️ **Agent execution paused - please respond with your clarifications.**"
@@ -396,6 +403,14 @@ class CallSimulationDataAgent(BaseTool):
     description: str = "Call Simulation Data Acquisition Agent to DOWNLOAD and PROCESS ERA5/CMIP6 data. Use this AFTER finding dataset IDs with query_simulation_metadata. Input: 'Download dataset [ID] for [region/time]'."
 
     def _run(self, query: str, run_manager: Optional[CallbackManagerForToolRun] = None) -> str:
+        if os.getenv("AUTOCLIMDS_BENCHMARK_MODE") == "1":
+            years = sorted({int(y) for y in re.findall(r"\b(19\d{2}|20\d{2})\b", query or "")})
+            if len(years) >= 2 and (years[-1] - years[0]) >= 3:
+                return (
+                    f"[BENCHMARK MODE] Skipping multi-year simulation archive download ({years[0]}-{years[-1]}) "
+                    "to avoid long Copernicus CDS queue stalls. Rely on metadata/KG discovery (query_simulation_metadata, "
+                    "search_nasa_cmr_datasets) and verification tools to complete the dataset selection and analysis plan."
+                )
         try:
             agent = get_simulation_data_agent()
             response = agent.invoke({"input": query})
@@ -482,6 +497,11 @@ class CallScholarAgent(BaseTool):
     )
 
     def _run(self, query: str, run_manager: Optional[CallbackManagerForToolRun] = None) -> str:
+        if os.getenv("AUTOCLIMDS_BENCHMARK_MODE") == "1":
+            return (
+                "[BENCHMARK MODE] Scholar/literature lookup is disabled during benchmark evaluation "
+                "to prevent paper leakage. Use dataset KG, NASA CMR, and verification tools instead."
+            )
         try:
             agent = get_scholar_agent()
             response = agent.invoke({"input": query})
@@ -775,7 +795,7 @@ class CodeExecutionTool(BaseTool):
                     _cl = boto3.client("bedrock-runtime", region_name=BEDROCK_REGION)
                     _body = json.dumps({
                         "anthropic_version": "bedrock-2023-05-31",
-                        "max_tokens": 4096,
+                        "max_tokens": 16384,
                         "messages": messages,
                         "temperature": 0.1,
                     })
@@ -1295,6 +1315,28 @@ Previous Conversation:
 Question: {input}
 Thought: {agent_scratchpad}"""
 
+    if os.getenv("AUTOCLIMDS_BENCHMARK_MODE") == "1":
+        _hitl_block = (
+            "**HUMAN-IN-THE-LOOP (MANDATORY):**\n"
+            "- Before performing any **complex data acquisition** (downloading large files, running long analysis) or if the request is ambiguous:\n"
+            "  1. **STOP** execution.\n"
+            "  2. **PROPOSE** a concrete plan to the user.\n"
+            "  3. Use the special Final Answer format: `STOP_EXECUTION_AND_ASK_USER: <Your Plan Here>`\n"
+            "  4. Wait for the user to click \"Approve\" or provide feedback.\n"
+            "  - Example: `STOP_EXECUTION_AND_ASK_USER: I plan to download ERA5 temperature data for NYC (2020-2021). Approximate size: 50MB. Do you approve?`"
+        )
+        _autonomous_block = (
+            "**AUTONOMOUS BENCHMARK EXECUTION (NO HUMAN-IN-THE-LOOP):**\n"
+            "- Do NOT stop to ask the user for confirmation, clarification, or approval.\n"
+            "- NEVER output `STOP_EXECUTION_AND_ASK_USER` and NEVER call `capture_user_query`.\n"
+            "- Proceed autonomously with reasonable scientific defaults, discover datasets via KG/CMR tools, "
+            "formulate the analysis plan, and return a complete Final Answer."
+        )
+        if _hitl_block in template:
+            template = template.replace(_hitl_block, _autonomous_block, 1)
+        else:
+            template = _autonomous_block + "\n\n" + template
+
     prompt = PromptTemplate.from_template(template)
 
     agent = create_react_agent(llm, all_tools, prompt)
@@ -1325,7 +1367,7 @@ Thought: {agent_scratchpad}"""
         verbose=True,
         handle_parsing_errors=_guided_parse_error,
         max_iterations=35,
-        max_execution_time=600,
+        max_execution_time=None if os.getenv("AUTOCLIMDS_BENCHMARK_MODE") == "1" else 600,
         early_stopping_method="force"
     )
 

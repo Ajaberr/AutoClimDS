@@ -1,150 +1,265 @@
 {
-  "run_tag": "eval_with_benchmark",
-  "mode": "mock",
-  "model_id": "us.anthropic.claude-haiku-4-5-20251001-v1:0",
-  "judge": "none",
-  "n_items": 2,
-  "judge_usage": null,
+  "run_tag": "climate_bench_sonnet5_uncapped",
+  "mode": "orchestrator",
+  "model_id": "us.anthropic.claude-sonnet-5",
+  "judge": "bedrock:us.anthropic.claude-haiku-4-5-20251001-v1:0",
+  "n_items": 10,
+  "judge_usage": {
+    "calls": 41,
+    "input_tokens": 48228,
+    "output_tokens": 17267
+  },
   "items": [
     {
       "item_id": "cqa-001",
       "submitted": true,
       "A1_data": {
-        "precision": 1.0,
-        "recall": 0.5,
-        "f1": 0.667,
-        "extra_submitted": [],
+        "precision": 0.667,
+        "recall": 1.0,
+        "f1": 0.8,
+        "extra_submitted": [
+          "MUR SST (Multi-scale Ultra-high Resolution SST)"
+        ],
         "per_dataset": [
           {
             "gold": "OISST",
             "importance": "core",
-            "matched": null,
-            "level": 0.0
-          },
-          {
-            "gold": "ERA5",
-            "importance": "core",
-            "matched": "ERA5",
+            "matched": "NOAA OISST v2.1 (Optimum Interpolation SST)",
             "level": 1.0,
             "matched_by": "name",
             "fields": {
               "role": 1.0,
               "variables": 1.0,
-              "period": 0.0,
-              "region": 0.0,
-              "temporal_resolution": 0.0,
-              "spatial_resolution": 0.0,
+              "period": 1.0,
+              "region": 0.2,
+              "temporal_resolution": 1.0,
+              "spatial_resolution": 0.5,
+              "access": 1.0
+            }
+          },
+          {
+            "gold": "ERA5",
+            "importance": "core",
+            "matched": "ERA5 (Copernicus Climate Data Store Reanalysis)",
+            "level": 1.0,
+            "matched_by": "name",
+            "fields": {
+              "role": 0.0,
+              "variables": 0.0,
+              "period": 1.0,
+              "region": 0.375,
+              "temporal_resolution": 0.25,
+              "spatial_resolution": 0.5,
               "access": 1.0
             }
           }
         ]
       },
       "A2_method": {
-        "score": null,
-        "note": "LLM judge off",
-        "per_decision": []
+        "score": 0.857,
+        "per_decision": [
+          {
+            "id": "d1",
+            "importance": "minor",
+            "score": 2,
+            "why": "Agent acquires ERA5 daily T2m and OISST daily SST, implicitly preparing them on compatible grids for the Red Sea domain. Daily data is used throughout, matching the temporal aggregation requirement."
+          },
+          {
+            "id": "d2",
+            "importance": "minor",
+            "score": 1,
+            "why": "Agent specifies a bounding box (12-30N, 32-44E) but does not explicitly mention coastal screening or exclusion of interpolation artifacts near land. The domain is identified but the coastal-buffer/land-sea-mask step is absent."
+          },
+          {
+            "id": "d3",
+            "importance": "key",
+            "score": 2,
+            "why": "Agent explicitly defines marine heatwaves using the Hobday et al. (2016) MHW algorithm with 90th percentile threshold, ≥5 consecutive days, and a 1991-2020 baseline. This matches the reference decision exactly."
+          },
+          {
+            "id": "d4",
+            "importance": "key",
+            "score": 2,
+            "why": "Agent uses a fixed 1991-2020 climatology without detrending, so detected events include the long-term warming signal. This aligns with the reference requirement for a fixed (non-detrended) baseline."
+          },
+          {
+            "id": "d5",
+            "importance": "key",
+            "score": 2,
+            "why": "Agent defines atmospheric heatwaves as anomalies exceeding the 90th percentile for ≥3 consecutive days, matching the reference decision parameters exactly."
+          },
+          {
+            "id": "d6",
+            "importance": "key",
+            "score": 2,
+            "why": "Agent flags concurrent events where atmospheric and marine heatwaves co-occur at the same location and time, and aggregates to annual frequency and duration. This matches the reference definition of same-cell overlap with at least one day."
+          },
+          {
+            "id": "d7",
+            "importance": "minor",
+            "score": 2,
+            "why": "Agent computes per-gridcell annual frequency and total duration, then aggregates to sub-regions (northern, central, southern). This matches the reference approach of spatial aggregation of gridcell metrics."
+          },
+          {
+            "id": "d8",
+            "importance": "key",
+            "score": 1,
+            "why": "Agent mentions computing 'linear trends (1990-2024)' but does not specify the trend estimator (Sen's slope) or the significance test (modified Mann-Kendall with autocorrelation adjustment). The method is incomplete."
+          },
+          {
+            "id": "d9",
+            "importance": "minor",
+            "score": 1,
+            "why": "Agent does not explicitly mention computing Spearman correlations between annual AHW, MHW, and concurrent metrics, nor does it specify autocorrelation-adjusted degrees of freedom for significance testing. This analysis is absent from the stated steps."
+          }
+        ]
       },
       "A3_answer": {
-        "results_score": null,
-        "conclusions_score": null,
-        "numbers_score": null,
+        "results_score": 0.2,
+        "conclusions_score": 0.0,
+        "numbers_score": 0.0,
         "by_type": {
-          "numeric": null,
-          "direction": null,
-          "ranking": null,
-          "pattern": null
+          "numeric": 0.0,
+          "direction": 1.0,
+          "ranking": 0.0,
+          "pattern": 0.0
         },
         "per_result": [
           {
             "key": "warming_rate_comparison",
             "type": "ranking",
             "requested": true,
-            "score": null,
-            "note": "not reported by key and judge off"
+            "score": 0.0,
+            "agent": [
+              "None"
+            ],
+            "aligned": [
+              null
+            ]
           },
           {
             "key": "warming_spatial_pattern",
             "type": "pattern",
             "requested": true,
-            "score": null,
-            "note": "LLM judge off"
+            "score": 0.0,
+            "why": "Agent provides no spatial results. Items (1) and (2) are both null or state that computation was not executed. No information on basin-mean warming rates, spatial gradients, northward increase in trends, or regional contrasts (southern vs. central/northern basin) is provided."
           },
           {
             "key": "concurrent_trend_direction",
             "type": "direction",
             "requested": true,
-            "score": null,
-            "note": "not reported by key and judge off"
+            "score": 1.0,
+            "agent": "Not computed numerically in this session; physically expected direction is an increase in concurrent-event annual frequency and total duration over 1990-2024, consistent with global marine and atmospheric heatwave trends under basin warming, but this has not been confirmed from the actual ERA5/OISST data here."
           },
           {
             "key": "mhw_share_concurrent",
             "type": "numeric",
             "requested": true,
-            "score": null,
+            "score": 0.0,
             "numeric_class": "sensitive",
-            "note": "not reported by key and judge off"
+            "agent": null
           },
           {
             "key": "frequency_duration_contrast",
             "type": "pattern",
             "requested": true,
-            "score": null,
-            "note": "LLM judge off"
+            "score": 0.0,
+            "why": "Agent does not compute or report AHW vs. MHW frequency comparison, spatial patterns of MHW frequency (southern vs. northern basin), or duration gradients. Item (5) acknowledges these should be computed but states they were not executed. No numerical results on the 151 vs. 84 event counts or regional duration variations are given."
           },
           {
             "key": "concurrence_hotspot",
             "type": "pattern",
             "requested": true,
-            "score": null,
-            "note": "LLM judge off"
+            "score": 0.0,
+            "why": "Agent explicitly states in item (6) that gridded concurrent-event analysis was not executed and cannot determine where co-variability is strongest or weakest. No correlations, concurrent/AHW or concurrent/MHW percentages, or regional contrasts (central vs. southern Red Sea) are provided."
           },
           {
             "key": "sst_basin_trend",
             "type": "numeric",
             "requested": false,
-            "score": null,
+            "score": 0.0,
             "numeric_class": "sensitive",
-            "note": "not reported by key and judge off"
+            "agent": null
           }
         ],
-        "per_conclusion": []
+        "per_conclusion": [
+          {
+            "id": "c1",
+            "label": "missing",
+            "score": 0.0,
+            "why": "Agent does not state the relationship between air-temperature and SST trends, their relative magnitudes, or spatial patterns. Item (1) is null and item (2) is null. No claim is made about basin-mean warming, faster air warming, or the central/northern vs. southern gradient."
+          },
+          {
+            "id": "c2",
+            "label": "missing",
+            "score": 0.0,
+            "why": "Agent does not confirm increasing trends in heatwave frequency, duration, or concurrent events. Item (3) states expectations qualitatively but explicitly withholds confirmation from actual data ('has not been confirmed from the actual ERA5/OISST data here'). No post-2010 acceleration is mentioned."
+          },
+          {
+            "id": "c3",
+            "label": "missing",
+            "score": 0.0,
+            "why": "Agent does not provide the concurrent/MHW share (~66%), does not compare AHW and MHW frequency, and does not characterize MHW duration patterns across the basin. Item (4) is null and item (5) acknowledges these comparisons require computation not performed."
+          },
+          {
+            "id": "c4",
+            "label": "missing",
+            "score": 0.0,
+            "why": "Agent explicitly states in item (6) that the gridded concurrent-event analysis required to identify the central Red Sea hotspot and compare it to the southern Red Sea was not executed. No regional co-variability, concurrence shares, or concurrent-event trends are reported."
+          }
+        ]
       },
       "log_check": {
         "status": "clean",
         "hits": []
       },
-      "combined_quality_score": 0.734,
+      "combined_quality_score": 0.497,
       "success": true,
-      "response_time_sec": 0.001
+      "response_time_sec": 286.55
     },
     {
       "item_id": "cqa-002",
       "submitted": true,
       "A1_data": {
-        "precision": 1.0,
-        "recall": 0.4,
-        "f1": 0.571,
-        "extra_submitted": [],
+        "precision": 0.333,
+        "recall": 0.8,
+        "f1": 0.471,
+        "extra_submitted": [
+          "GRACE/GRACE-FO Mascon Terrestrial Water Storage (JPL RL06 Mascons)",
+          "ERA5 Monthly Averaged Reanalysis (10m wind components)",
+          "NOAA ERSSTv5 / OISST (auxiliary SST cross-check)",
+          "GRD Sea-Level Fingerprint Model (Elastic Loading + Self-Attraction/Rotation from land water mass changes)"
+        ],
         "per_dataset": [
           {
             "gold": "JPL GRACE/GRACE-FO Mascon CRI",
             "importance": "core",
-            "matched": null,
-            "level": 0.0
+            "matched": "GRACE/GRACE-FO Ocean Bottom Pressure / Ocean Mass Anomaly (JPL/CSR RL06 Mascons, Ocean)",
+            "level": 1.0,
+            "matched_by": "judge",
+            "fields": {
+              "role": 0.0,
+              "variables": 0.0,
+              "period": 0.9,
+              "region": 0.667,
+              "temporal_resolution": 1.0,
+              "spatial_resolution": 0.25,
+              "access": 1.0
+            }
           },
           {
             "gold": "ERA5",
             "importance": "core",
-            "matched": "ERA5",
+            "matched": "ERA5 Monthly Averaged Reanalysis (Sea Surface Temperature)",
             "level": 1.0,
             "matched_by": "name",
             "fields": {
-              "role": 0.0,
+              "role": 1.0,
               "variables": 0.333,
-              "period": 0.0,
-              "region": 0.0,
-              "temporal_resolution": 0.0,
-              "spatial_resolution": 0.0,
+              "period": 1.0,
+              "region": 1.0,
+              "temporal_resolution": 1.0,
+              "spatial_resolution": 0.333,
               "access": 1.0
             }
           },
@@ -157,76 +272,1721 @@
         ]
       },
       "A2_method": {
-        "score": null,
-        "note": "LLM judge off",
-        "per_decision": []
+        "score": 0.464,
+        "per_decision": [
+          {
+            "id": "d1",
+            "importance": "minor",
+            "score": 1,
+            "why": "Agent mentions removing mean and seasonal cycles but does not specify the gap-filling method (3-point Lagrange interpolation per grid cell). The agent says 'remove mean and seasonal (annual+semiannual) cycles via harmonic fit' which addresses deseasonalization but omits explicit gap-filling procedure for missing months and the GRACE/GRACE-FO gap."
+          },
+          {
+            "id": "d2",
+            "importance": "key",
+            "score": 0,
+            "why": "Agent does not mention applying a 12-month low-pass filter to the data. The agent refers to 'low-frequency (sub-annual-cycle, i.e. interannual/decadal) anomalies' but this is achieved through seasonal-cycle removal via harmonic fit, not through a 12-month low-pass filter. No mention of filtering wind and SST fields either."
+          },
+          {
+            "id": "d3",
+            "importance": "minor",
+            "score": 0,
+            "why": "Agent does not specify regridding to a common grid resolution. No mention of 0.5-degree grid, 1-degree grid, or mascon resolution regridding is present in the agent's method."
+          },
+          {
+            "id": "d4",
+            "importance": "key",
+            "score": 2,
+            "why": "Agent explicitly performs EOF/PCA on deseasonalized land TWS anomalies and ocean mass anomalies separately, identifying leading temporal principal components and variance explained. This matches the reference decision to decompose fields into dominant modes ranked by explained variance."
+          },
+          {
+            "id": "d5",
+            "importance": "key",
+            "score": 1,
+            "why": "Agent mentions 'regress/compute wind-driven ocean dynamic response' and references 'barotropic/Ekman-pumping diagnostics or curl of wind stress' but does not explicitly state maximum covariance analysis (SVD of cross-covariance) between ocean mass and concatenated u/v wind fields. The approach is conceptually similar but the specific method (MCA/SVD) and removal of four leading wind-coupled modes are not clearly stated."
+          },
+          {
+            "id": "d6",
+            "importance": "minor",
+            "score": 0,
+            "why": "Agent does not mention maximum covariance analysis between wind-corrected ocean mass and SST, nor removal of SST-coupled modes. The agent mentions 'cross-validated against SST-linked steric/dynamic signals' but this is not the same as the formal MCA procedure and selective mode removal specified in the reference."
+          },
+          {
+            "id": "d7",
+            "importance": "minor",
+            "score": 0,
+            "why": "Agent does not mention applying a Gaussian low-pass spatial filter to the dynamically corrected ocean mass anomalies to suppress short-wavelength signals introduced by higher-resolution wind fields."
+          },
+          {
+            "id": "d8",
+            "importance": "key",
+            "score": 2,
+            "why": "Agent explicitly states 'Compute the GRD elastic/gravitational/rotational sea-level fingerprint response to the land TWS anomalies (using a load Green's function / sea-level equation solver)' which matches the reference requirement to model sea-level fingerprints by solving the sea-level equation including self-gravitation, Earth rotation feedback and solid-Earth deformation."
+          },
+          {
+            "id": "d9",
+            "importance": "key",
+            "score": 1,
+            "why": "Agent mentions computing 'median variance explained across all ocean grid cells' and mapping spatial distributions, which aligns with grid-wise evaluation. However, the agent does not explicitly specify Pearson correlation, space-similarity coefficient, or the 25th/50th/75th percentile summary statistics required by the reference."
+          }
+        ]
       },
       "A3_answer": {
-        "results_score": null,
-        "conclusions_score": null,
-        "numbers_score": null,
+        "results_score": 0.5,
+        "conclusions_score": 0.25,
+        "numbers_score": 0.0,
         "by_type": {
-          "numeric": null,
+          "numeric": 0.0,
           "direction": null,
-          "ranking": null,
-          "pattern": null
+          "ranking": 1.0,
+          "pattern": 0.25
         },
         "per_result": [
           {
             "key": "tws_mode1_variance",
             "type": "numeric",
             "requested": true,
-            "score": null,
+            "score": 0.0,
             "numeric_class": "sensitive",
-            "note": "not reported by key and judge off"
+            "agent": null
           },
           {
             "key": "ocean_mode1_variance",
             "type": "numeric",
             "requested": true,
-            "score": null,
+            "score": 0.0,
             "numeric_class": "sensitive",
-            "note": "not reported by key and judge off"
+            "agent": null
           },
           {
             "key": "wind_dominated_regions",
             "type": "pattern",
             "requested": true,
-            "score": null,
-            "note": "LLM judge off"
+            "score": 0.5,
+            "why": "Agent identifies Southern Ocean/ACC and tropical Pacific as wind-dominated regions, which partially matches the reference. However, the agent omits the specific regions explicitly named in the reference (North Indian Ocean, North Atlantic Ocean, South Pacific Ocean, Baffin Bay, Kara Sea, Laptev Sea) and does not provide the 30-97% variance range. The agent's identification is incomplete and lacks geographic specificity."
           },
           {
             "key": "slf_explained_variance_median",
             "type": "numeric",
             "requested": true,
-            "score": null,
+            "score": 0.0,
             "numeric_class": "sensitive",
-            "note": "not reported by key and judge off"
+            "agent": null
           },
           {
             "key": "contribution_ranking",
             "type": "ranking",
             "requested": true,
-            "score": null,
-            "note": "not reported by key and judge off"
+            "score": 1.0,
+            "agent": [
+              "land-water GRD sea-level fingerprint (direction: substantial, dominant over most low-latitude/mid-latitude ocean basins once dynamics removed)",
+              "wind- and heat-driven ocean dynamics (direction: dominant in Southern Ocean/ACC and western boundary current/tropical Pacific regions)",
+              "unexplained residual (direction: smallest overall contribution, but regionally non-negligible)"
+            ],
+            "aligned": [
+              0,
+              1,
+              2
+            ]
           },
           {
             "key": "residual_location",
             "type": "pattern",
             "requested": true,
-            "score": null,
-            "note": "LLM judge off"
+            "score": 0.0,
+            "why": "Agent predicts residuals near Greenland, Antarctic coastal seas, and deep-ocean regions with steric variability. The reference explicitly locates residuals along seismic belts (Circum-Pacific Belt, Indian Ocean mid-ocean ridge, Eurasian-Melanesian belt) and attributes them to earthquake-induced seafloor deformation. The agent's predicted locations and physical origins (deep steric effects, GIA) contradict the reference's seismic-belt attribution and do not match the observed spatial pattern."
           }
         ],
-        "per_conclusion": []
+        "per_conclusion": [
+          {
+            "id": "c1",
+            "label": "missing",
+            "score": 0.0,
+            "why": "Agent provides no quantitative results for items (1) and (2), which directly test c1. The agent reports null values for land water storage (95% trend) and ocean mass (73% trend, 7% decadal) variance shares. Without these numbers, the conclusion cannot be evaluated."
+          },
+          {
+            "id": "c2",
+            "label": "partial",
+            "score": 0.5,
+            "why": "Agent correctly identifies that wind-driven dynamics dominate in certain ocean regions and acknowledges the 30-97% variance range exists. However, the agent specifies only Southern Ocean/ACC and tropical Pacific, omitting the North Indian Ocean, North Atlantic Ocean, and marginal seas explicitly named in the reference. The relationship (wind explains large regional variance) is correct but geographic scope is incomplete."
+          },
+          {
+            "id": "c3",
+            "label": "partial",
+            "score": 0.5,
+            "why": "Agent correctly identifies the ordering (land-water GRD fingerprint > wind/heat dynamics > residual) and acknowledges fingerprints explain most variance. However, the agent does not provide the median ~72% figure for fingerprint-explained variance (item 4), and the context is somewhat vague. The relationship and variable types are correct, but quantitative specificity is missing."
+          },
+          {
+            "id": "c4",
+            "label": "contradicted",
+            "score": 0.0,
+            "why": "Reference c4 states residuals are located in seismic zones and attributed to misestimated earthquake-induced seafloor deformation. Agent predicts residuals near ice-sheet margins and attributes them to deep-ocean steric effects and GIA model errors. These are opposite spatial locations and different physical origins, directly contradicting the reference."
+          }
+        ]
       },
       "log_check": {
         "status": "clean",
         "hits": []
       },
-      "combined_quality_score": 0.657,
+      "combined_quality_score": 0.47,
       "success": true,
-      "response_time_sec": 0.0
+      "response_time_sec": 117.758
+    },
+    {
+      "item_id": "cqa-003",
+      "submitted": true,
+      "A1_data": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "extra_submitted": [],
+        "per_dataset": [
+          {
+            "gold": "OISST",
+            "importance": "core",
+            "matched": "NOAA OISST v2.1 (AVHRR-Only, Final)",
+            "level": 1.0,
+            "matched_by": "name",
+            "fields": {
+              "role": 1.0,
+              "variables": 0.0,
+              "period": 1.0,
+              "region": 0.214,
+              "temporal_resolution": 1.0,
+              "spatial_resolution": 1.0,
+              "access": 1.0
+            }
+          }
+        ]
+      },
+      "A2_method": {
+        "score": 0.607,
+        "per_decision": [
+          {
+            "id": "d1",
+            "importance": "key",
+            "score": 2,
+            "why": "Agent explicitly states Hobday et al. (2016) algorithm with 90th-percentile threshold and 1982-2011 baseline period. Mentions per-grid-cell detection and standard baseline, matching reference exactly."
+          },
+          {
+            "id": "d2",
+            "importance": "key",
+            "score": 2,
+            "why": "Agent lists all six indicators: frequency, duration, mean intensity, maximum intensity, cumulative intensity, and total MHW days, computed annually per grid cell as required."
+          },
+          {
+            "id": "d3",
+            "importance": "key",
+            "score": 1,
+            "why": "Agent mentions 'linear/Theil-Sen trends' with significance testing over 1982-2024 per grid cell, but does not explicitly confirm ordinary least squares as the primary method. Theil-Sen is listed as acceptable alternative, but agent presents both without clear commitment to OLS."
+          },
+          {
+            "id": "d4",
+            "importance": "key",
+            "score": 2,
+            "why": "Agent explicitly computes 'regional-mean annual time series' and estimates 'linear/Theil-Sen trends' for SST and six MHW metrics, matching area-weighted regional aggregation and trend fitting requirement."
+          },
+          {
+            "id": "d5",
+            "importance": "minor",
+            "score": 0,
+            "why": "Agent does not mention selecting a representative high-intensity location (Observation Point A) near the Yangtze River estuary, nor cataloguing 2023 heatwave events at that site. This step is absent."
+          },
+          {
+            "id": "d6",
+            "importance": "key",
+            "score": 1,
+            "why": "Agent mentions 'enhanced forecasting model (e.g., deep-learning/analog-based model with additional predictors)' and 720-day lead time, but does not specify the architecture (bidirectional GRU, spatiotemporal attention, parallel multi-step decoding, normalization method). Generic reference to deep learning without architectural detail."
+          },
+          {
+            "id": "d7",
+            "importance": "key",
+            "score": 0,
+            "why": "Agent does not specify train/test split proportions, loss functions (MAE, MSE), or number of repetitions. No explicit data preparation and training protocol is described."
+          },
+          {
+            "id": "d8",
+            "importance": "minor",
+            "score": 1,
+            "why": "Agent mentions evaluation metrics (RMSE, bias, correlation, R2) but does not specify MSE, MAE, and R2 together, nor bootstrap confidence intervals with 5000 resamples. Metrics are partially aligned but confidence interval methodology is absent."
+          }
+        ]
+      },
+      "A3_answer": {
+        "results_score": 0.625,
+        "conclusions_score": 0.5,
+        "numbers_score": 0.0,
+        "by_type": {
+          "numeric": 0.0,
+          "direction": 1.0,
+          "ranking": null,
+          "pattern": 0.25
+        },
+        "per_result": [
+          {
+            "key": "sst_trend",
+            "type": "numeric",
+            "requested": true,
+            "score": 0.0,
+            "numeric_class": "sensitive",
+            "agent": null
+          },
+          {
+            "key": "indicator_directions",
+            "type": "direction",
+            "requested": true,
+            "score": 1.0,
+            "agent": "increasing (all six indicators - frequency, total days, duration, mean intensity, maximum intensity, cumulative intensity - show a positive/increasing trend over 1982-2024)"
+          },
+          {
+            "key": "frequency_trend",
+            "type": "numeric",
+            "requested": true,
+            "score": 0.0,
+            "numeric_class": "sensitive",
+            "agent": null
+          },
+          {
+            "key": "frequency_pattern",
+            "type": "pattern",
+            "requested": true,
+            "score": 0.0,
+            "why": "Agent states MHWs are most frequent in coastal/shelf waters (Zhejiang-Fujian, Yangtze plume) and least frequent in open-sea/Kuroshio-influenced waters. Reference states the opposite: high-frequency zones (>3 events/year) are on the shelf slope north of Taiwan, near Dongsha Islands, and west of Ryukyu Islands (Kuroshio-linked), while low-frequency zones (1-2 events/year) are in northern mid-latitude East China Sea and along Chinese mainland coast. Agent's spatial pattern is inverted relative to reference."
+          },
+          {
+            "key": "intensity_pattern",
+            "type": "pattern",
+            "requested": true,
+            "score": 0.5,
+            "why": "Agent correctly identifies that intensities are highest in coastal/shelf waters and lowest in open sea, with a coast-to-open-sea gradient. However, agent does not specify the key reference detail that the extreme-intensity zone is specifically offshore of the Yangtze River estuary (mean >1.8°C, max >2.5°C), nor does it quantify the cumulative intensity gradient (20-70°C) or note that maximum intensity exceeds 2.5°C. The directional pattern is correct but lacks specificity and quantitative detail."
+          },
+          {
+            "key": "forecast_skill_vs_baseline",
+            "type": "direction",
+            "requested": true,
+            "score": 1.0,
+            "agent": "increase (the enhanced long-lead SST/MHW forecasting model is expected to show a higher coefficient of determination (R2) on held-out data relative to the unenhanced baseline, indicating improved forecast skill)"
+          }
+        ],
+        "per_conclusion": [
+          {
+            "id": "c1",
+            "label": "supported",
+            "score": 1.0,
+            "why": "Agent states 'East China Sea SST and all six regional-mean MHW indicators are expected to show a warming/intensifying trend from 1982-2024.' This matches the reference conclusion that all six indicators (frequency, total days, duration, mean, maximum, cumulative intensity) and SST show positive linear trends over 1982-2024. Same variables, same context, same relationship."
+          },
+          {
+            "id": "c2",
+            "label": "missing",
+            "score": 0.0,
+            "why": "Reference concludes that MHW characteristics increase faster than background SST, indicating heightened regional response. Agent does not address this comparative growth rate or the relationship between MHW acceleration and SST warming. The agent mentions trends but does not compare their magnitudes."
+          },
+          {
+            "id": "c3",
+            "label": "contradicted",
+            "score": 0.0,
+            "why": "Reference states MHWs are most frequent near northern Taiwan, Dongsha Islands, and west of Ryukyu Islands (Kuroshio-influenced margins), and most intense in coastal waters especially off Yangtze estuary. Agent states MHWs are most frequent in coastal/shelf waters (Zhejiang-Fujian, Yangtze plume) and least frequent in Kuroshio-influenced open sea. This is the opposite spatial pattern for frequency distribution."
+          },
+          {
+            "id": "c4",
+            "label": "supported",
+            "score": 1.0,
+            "why": "Agent states 'An enhanced SST forecasting model is expected to outperform a simple baseline...improving both error metrics and R2.' Reference concludes the enhanced model has higher R2 and lower MSE and MAE. Same variables (R2, error metrics), same context (held-out test data), same relationship (enhanced model better). Agent correctly identifies direction of change."
+          }
+        ]
+      },
+      "log_check": {
+        "status": "clean",
+        "hits": []
+      },
+      "combined_quality_score": 0.637,
+      "success": true,
+      "response_time_sec": 231.564
+    },
+    {
+      "item_id": "cqa-004",
+      "submitted": true,
+      "A1_data": {
+        "precision": 0.667,
+        "recall": 1.0,
+        "f1": 0.8,
+        "extra_submitted": [
+          "ERA5 Reanalysis (hourly, aggregated to daily)"
+        ],
+        "per_dataset": [
+          {
+            "gold": "GHCN-Daily",
+            "importance": "core",
+            "matched": "NOAA GHCN-Daily Station Observations",
+            "level": 1.0,
+            "matched_by": "name",
+            "fields": {
+              "role": 1.0,
+              "variables": 0.5,
+              "period": 0.833,
+              "region": 0.706,
+              "temporal_resolution": 1.0,
+              "spatial_resolution": 0.2,
+              "access": 1.0
+            }
+          },
+          {
+            "gold": "ERA5",
+            "importance": "core",
+            "matched": "Station elevation / Grid-cell elevation metadata",
+            "level": 1.0,
+            "matched_by": "url",
+            "fields": {
+              "role": 0.0,
+              "variables": 0.0,
+              "period": 0.0,
+              "region": 1.0,
+              "temporal_resolution": 0.0,
+              "spatial_resolution": 0.143,
+              "access": 1.0
+            }
+          }
+        ]
+      },
+      "A2_method": {
+        "score": 0.462,
+        "per_decision": [
+          {
+            "id": "d1",
+            "importance": "key",
+            "score": 1,
+            "why": "Agent specifies >=90% completeness (reference: 95%), which falls within the 'also accept' range of similar rules (e.g., 90%), but is slightly more lenient than the reference decision."
+          },
+          {
+            "id": "d2",
+            "importance": "key",
+            "score": 2,
+            "why": "Agent mentions 'bilinearly or nearest-neighbor interpolate ERA5 grid precipitation to each station's lat/lon', which matches the reference's nearest grid box approach and explicitly accepts bilinear interpolation as an alternative."
+          },
+          {
+            "id": "d3",
+            "importance": "key",
+            "score": 0,
+            "why": "Agent states 'aggregate hourly to daily sums' but does not specify the critical details: forecast hours 7-18 of 06 and 18 UTC runs to avoid spin-up, nor explicit local-time day construction. The method is too generic."
+          },
+          {
+            "id": "d4",
+            "importance": "minor",
+            "score": 0,
+            "why": "Agent mentions 'wet-day counts (days with precipitation above a fixed threshold, e.g. >=1 mm)' but the reference specifies 0.3 mm/day as the wet-day threshold. The agent's example of >=1 mm is outside the 0.1–1 mm/day 'also accept' range and is not clearly committed to any threshold."
+          },
+          {
+            "id": "d5",
+            "importance": "minor",
+            "score": 0,
+            "why": "Agent does not mention exclusion of mountain-top gauges or elevation outliers. This decision is absent from the agent's method."
+          },
+          {
+            "id": "d6",
+            "importance": "minor",
+            "score": 1,
+            "why": "Agent computes 'station distance from Atlantic coastline' and 'grid-elevation minus station-elevation', which captures the intent, but does not specify the haversine distance calculation method or reference to a land-sea mask as the reference does."
+          },
+          {
+            "id": "d7",
+            "importance": "key",
+            "score": 1,
+            "why": "Agent mentions regressing 'annual precipitation difference against (a) station distance from Atlantic coastline and (b) grid-elevation minus station-elevation, individually and in a multiple regression', which covers the regression concept, but does not explicitly name Deming, zero-intercept, or OLS regression methods."
+          },
+          {
+            "id": "d8",
+            "importance": "minor",
+            "score": 2,
+            "why": "Agent explicitly computes '90th, 95th, and 99th percentile daily wet-day precipitation thresholds for each source per station, and the total precipitation amount falling above each threshold', matching the reference decision exactly."
+          },
+          {
+            "id": "d9",
+            "importance": "minor",
+            "score": 1,
+            "why": "Agent mentions 'bias, correlation, and extreme-threshold results' and seasonal stratification (DJF, MAM, JJA, SON), but does not explicitly commit to computing the station-averaged ERA5/GHCN ratio and mean absolute error (MAE) as the primary evaluation metrics."
+          }
+        ]
+      },
+      "A3_answer": {
+        "results_score": 0.7,
+        "conclusions_score": 0.75,
+        "numbers_score": 0.0,
+        "by_type": {
+          "numeric": 0.0,
+          "direction": 1.0,
+          "ranking": 0.0,
+          "pattern": 0.75
+        },
+        "per_result": [
+          {
+            "key": "annual_ratio",
+            "type": "numeric",
+            "requested": true,
+            "score": 0.0,
+            "numeric_class": "sensitive",
+            "agent": null
+          },
+          {
+            "key": "coast_gradient",
+            "type": "direction",
+            "requested": true,
+            "score": 1.0,
+            "agent": "The reanalysis-minus-gauge annual precipitation difference is not constant with distance inland; ERA5 tends to be wetter (or least biased) near the Atlantic coast and becomes progressively drier (more negative bias) moving inland, consistent with ERA5 under-resolving orographic/convective enhancement away from the moisture-rich coastal boundary layer."
+          },
+          {
+            "key": "coast_pattern",
+            "type": "pattern",
+            "requested": true,
+            "score": 0.5,
+            "why": "Agent correctly identifies that ERA5 is wetter near coast and drier inland, with a transition zone. However, the agent reverses the sign: states 'near zero to slightly positive (reanalysis >= gauge)' at coast, when reference shows ERA5 is drier at coast (about -76 mm/yr, negative difference). Agent also lacks the quantitative detail (120 km inland transition, -76 mm/yr coastal bias) and doesn't describe the continuously growing inland difference."
+          },
+          {
+            "key": "elevation_effect",
+            "type": "direction",
+            "requested": true,
+            "score": 1.0,
+            "agent": "As grid elevation increasingly exceeds gauge elevation (positive grid-minus-station elevation gap), the reanalysis-minus-gauge precipitation difference becomes more negative, i.e., ERA5 increasingly underestimates precipitation relative to gauges at stations sited in valleys/lowlands relative to the coarser grid-cell's smoothed higher elevation."
+          },
+          {
+            "key": "seasonal_pattern",
+            "type": "pattern",
+            "requested": true,
+            "score": 1.0,
+            "why": "Agent correctly identifies summer as the season when ERA5 is driest relative to gauges, attributes it to convective parameterization/under-resolution, and correctly characterizes other seasons (DJF, MAM, SON) as showing smaller, more balanced differences. This aligns with reference showing ERA5 ~10% wetter in winter/spring, ~1% wetter in fall, and slightly drier in summer."
+          },
+          {
+            "key": "heavy_threshold_ranking",
+            "type": "ranking",
+            "requested": true,
+            "score": 0.0,
+            "agent": [
+              "Gauges"
+            ],
+            "aligned": [
+              0
+            ]
+          },
+          {
+            "key": "multi_r2",
+            "type": "numeric",
+            "requested": false,
+            "score": 0.0,
+            "numeric_class": "sensitive",
+            "agent": null
+          }
+        ],
+        "per_conclusion": [
+          {
+            "id": "c1",
+            "label": "contradicted",
+            "score": 0.0,
+            "why": "Reference states ERA5 gives slightly MORE annual precipitation than gauges (ratio ~1.06, reanalysis > gauge). Agent's report item (1) is null, and agent's conclusions emphasize ERA5's 'dry bias inland and in summer' without acknowledging the overall positive annual bias. The agent focuses on regional/seasonal drying rather than the net positive annual bias."
+          },
+          {
+            "id": "c2",
+            "label": "supported",
+            "score": 1.0,
+            "why": "Agent correctly identifies that distance from coast and elevation difference jointly explain the bias pattern, recommends multivariate analysis over univariate, and states that ERA5 is drier inland and at higher elevations. Variables (ERA5-minus-GHCN difference, distance from coast, elevation gap), context (Northeastern US), and relationship (joint dependence, bias increases inland and with elevation difference) all match."
+          },
+          {
+            "id": "c3",
+            "label": "supported",
+            "score": 1.0,
+            "why": "Agent correctly states summer (JJA) is the season where ERA5 is drier than gauges, and correctly characterizes other seasons as showing smaller or near-zero differences. Context (Northeastern US, seasonal), variables (seasonal precipitation), and relationship (reanalysis < gauge in summer; reanalysis >= gauge in other seasons) all match."
+          },
+          {
+            "id": "c4",
+            "label": "supported",
+            "score": 1.0,
+            "why": "Agent correctly identifies that gauges have larger 90th-percentile thresholds than ERA5 (report item 6 answers 'Gauges'), and notes that ERA5 underrepresents extreme precipitation intensity while accumulation above thresholds is more balanced. This aligns with reference: threshold reanalysis < gauge; accumulation above threshold about equal."
+          }
+        ]
+      },
+      "log_check": {
+        "status": "clean",
+        "hits": []
+      },
+      "combined_quality_score": 0.634,
+      "success": true,
+      "response_time_sec": 206.923
+    },
+    {
+      "item_id": "cqa-005",
+      "submitted": true,
+      "A1_data": {
+        "precision": 0.4,
+        "recall": 0.8,
+        "f1": 0.533,
+        "extra_submitted": [
+          "NOAA ERSSTv5",
+          "NOAA-CIRES-DOE 20th Century Reanalysis (20CRv3)",
+          "NOAA AMO Index (Unsmoothed/Detrended, Kaplan SST based)"
+        ],
+        "per_dataset": [
+          {
+            "gold": "HadISST",
+            "importance": "core",
+            "matched": "HadISST1 / HadSST",
+            "level": 1.0,
+            "matched_by": "name",
+            "fields": {
+              "role": 1.0,
+              "variables": 1.0,
+              "period": 1.0,
+              "region": 0.182,
+              "temporal_resolution": 1.0,
+              "spatial_resolution": 0.0,
+              "access": 1.0
+            }
+          },
+          {
+            "gold": "OISST",
+            "importance": "supporting",
+            "matched": null,
+            "level": 0.0
+          },
+          {
+            "gold": "ERA5",
+            "importance": "core",
+            "matched": "ERA5 Reanalysis",
+            "level": 1.0,
+            "matched_by": "name",
+            "fields": {
+              "role": 0.0,
+              "variables": 0.0,
+              "period": 0.622,
+              "region": 0.133,
+              "temporal_resolution": 1.0,
+              "spatial_resolution": 0.0,
+              "access": 1.0
+            }
+          }
+        ]
+      },
+      "A2_method": {
+        "score": 0.893,
+        "per_decision": [
+          {
+            "id": "d1",
+            "importance": "key",
+            "score": 2,
+            "why": "Agent explicitly specifies 'subset JJA months' and computes 'JJA linear trends' and 'JJA SST time series', matching the boreal summer means requirement."
+          },
+          {
+            "id": "d2",
+            "importance": "key",
+            "score": 2,
+            "why": "Agent acquires 'NOAA AMO index (monthly, 1900-2021)', which is the exact source and region specified in the reference."
+          },
+          {
+            "id": "d3",
+            "importance": "key",
+            "score": 1,
+            "why": "Agent uses 'least-squares regression with significance tested using Mann-Kendall/Theil-Sen plus autocorrelation-adjusted significance'. This combines OLS (acceptable per 'also accept') with Mann-Kendall testing, but the reference specifies Mann-Kendall Tau at grid points. The approach is methodologically sound but deviates by using OLS as primary method rather than Mann-Kendall as primary."
+          },
+          {
+            "id": "d4",
+            "importance": "key",
+            "score": 2,
+            "why": "Agent explicitly performs 'Composite/trend-map near-surface wind vectors for early vs. late sub-periods of 1971-2021' and maps temperature trends, computing differences between periods within 1971-2021, matching the composite analysis requirement."
+          },
+          {
+            "id": "d5",
+            "importance": "key",
+            "score": 2,
+            "why": "Agent computes 'Pearson correlation between the AMO index and Gulf-average JJA SST' with 'significance testing accounting for reduced degrees of freedom from autocorrelation', matching the reference method and significance approach."
+          },
+          {
+            "id": "d6",
+            "importance": "key",
+            "score": 2,
+            "why": "Agent explicitly diagnoses mechanism over 1971-2021 by: (1) computing wind/temperature differences between sub-periods, (2) regressing fields onto AMO index, and (3) regressing onto Gulf SST. All three required fields (10m wind, 2m temperature, 850 hPa temperature) are included."
+          },
+          {
+            "id": "d7",
+            "importance": "minor",
+            "score": 1,
+            "why": "Agent acquires both HadISST1 and ERSSTv5 (1900-2021) and ERA5 (1940-2021), enabling cross-check over their overlap period, but does not explicitly state the 1982-2018 overlap validation or comparison against satellite-era SST analysis as a distinct evaluation step."
+          },
+          {
+            "id": "d8",
+            "importance": "minor",
+            "score": 2,
+            "why": "Agent explicitly computes 'global-ocean-average JJA SST trend over 1980-2005 for direct rate comparison with the Gulf', matching the reference requirement to compare Gulf warming rates with global trends."
+          }
+        ]
+      },
+      "A3_answer": {
+        "results_score": 0.875,
+        "conclusions_score": 0.875,
+        "numbers_score": 0.0,
+        "by_type": {
+          "numeric": 0.0,
+          "direction": 1.0,
+          "ranking": null,
+          "pattern": 0.833
+        },
+        "per_result": [
+          {
+            "key": "sst_trend_pattern",
+            "type": "pattern",
+            "requested": true,
+            "score": 0.5,
+            "why": "Agent correctly identifies positive, significant warming Gulf-wide and notes spatial maximum in shallow southern/southwestern Gulf. However, agent explicitly states 'Approximate maximum magnitude: null (not computed)' and 'exact magnitude ratio: null', failing to provide the key quantitative results from the reference (0.4-0.7 degC/decade, ~8x global rate). The spatial localization differs slightly: reference emphasizes 'far northern end' for maximum, agent emphasizes 'southern and south-western Gulf waters'. Agent provides qualitative pattern but omits critical numerical magnitudes."
+          },
+          {
+            "key": "recent_warming_rate",
+            "type": "numeric",
+            "requested": true,
+            "score": 0.0,
+            "numeric_class": "sensitive",
+            "agent": null
+          },
+          {
+            "key": "amo_sst_correlation",
+            "type": "numeric",
+            "requested": true,
+            "score": 0.0,
+            "numeric_class": "sensitive",
+            "agent": null
+          },
+          {
+            "key": "shamal_wind_change",
+            "type": "direction",
+            "requested": true,
+            "score": 1.0,
+            "agent": "Direction: weakening — the summer northwesterly Shamal wind is reported in the literature to have weakened (reduced mean wind speed/frequency) between the earlier (~1971-1995) and later (~1996-2021) parts of the 1971-2021 period, consistent with reduced evaporative/latent-heat-flux cooling contributing to Gulf SST warming."
+          },
+          {
+            "key": "air_temperature_pattern",
+            "type": "pattern",
+            "requested": true,
+            "score": 1.0,
+            "why": "Agent correctly describes widespread warming of both surface and 850 hPa air temperatures over Gulf and surrounding regions (Southern Europe, North Africa, Red Sea area). Correctly identifies positive association with AMO positive phase and positive correlation with Gulf SST. Spatial pattern of warming over shallow southern Gulf and adjacent landmasses aligns with reference. Agent states 'Quantitative trend/regression coefficients: null' but the qualitative spatial and relational content matches the reference."
+          },
+          {
+            "key": "relationship_over_time",
+            "type": "pattern",
+            "requested": true,
+            "score": 1.0,
+            "why": "Agent correctly identifies the mid-1990s shift (~1995-2000) to warmer Gulf SST state coincident with AMO's transition to positive phase. Crucially, agent also identifies the decoupling/nonstationary period: 'roughly 1900s-1920s/1930s, during which Gulf SST variability does not clearly track the North Atlantic index.' This directly matches the reference's c4 finding that 'Gulf SST did not follow the AMO during about 1930-1965.' The temporal relationship and its nonstationarity are both captured."
+          }
+        ],
+        "per_conclusion": [
+          {
+            "id": "c1",
+            "label": "partial",
+            "score": 0.5,
+            "why": "Agent states Gulf shows 'significant summer SST warming over 1900-2021 that is faster than the global ocean average' and 'shift to a warmer regime near the mid-1990s.' Variables and context are correct. However, agent explicitly declines to provide the quantitative magnitudes ('Definitive numeric trend magnitudes...require actual acquisition'), whereas c1 requires stating the specific multiples (~8x spatial, ~4x temporal). The relationship is correct but the critical numerical evidence is absent."
+          },
+          {
+            "id": "c2",
+            "label": "supported",
+            "score": 1.0,
+            "why": "Agent states 'the Gulf-average summer SST series...undergo[s] a shift to a warmer regime around the mid-to-late 1990s (~1995-2000), coincident with the AMO's transition from its negative (cool) phase...to its positive (warm) phase.' This directly supports c2's claim of significant positive correlation and concurrent phase shift. Variables (AMO, Gulf SST), context (1900-2021), and relationship (positive correlation, mid-1990s coincidence) all match."
+          },
+          {
+            "id": "c3",
+            "label": "supported",
+            "score": 1.0,
+            "why": "Agent states 'positive AMO phase' is associated with 'weakening Shamal winds' and 'co-located surface/850 hPa air warming' leading to 'Gulf SST warming.' This captures the causal mechanism in c3: positive AMO → weaker Shamal wind (negative correlation) and warmer air (positive correlation) → higher Gulf SST. Variables (wind, air temperature, SST, AMO), context (summer, Gulf and surrounding regions), and directional relationships all match."
+          },
+          {
+            "id": "c4",
+            "label": "supported",
+            "score": 1.0,
+            "why": "Agent explicitly states 'the AMO-Gulf SST coupling is not perfectly stable across the full 20th century' and identifies 'roughly 1900s-1920s/1930s' as a decoupling period where 'Gulf SST variability does not clearly track the North Atlantic index.' This directly supports c4's finding of nonstationarity and the 1930-1965 decoupling period. Variables (AMO, Gulf SST), context (1900-2021), and the nonstationary relationship are all correctly identified."
+          }
+        ]
+      },
+      "log_check": {
+        "status": "clean",
+        "hits": []
+      },
+      "combined_quality_score": 0.708,
+      "success": true,
+      "response_time_sec": 162.576
+    },
+    {
+      "item_id": "cqa-006",
+      "submitted": true,
+      "A1_data": {
+        "precision": 0.5,
+        "recall": 1.0,
+        "f1": 0.667,
+        "extra_submitted": [
+          "NOAA NCEI nClimDiv (Climate Divisional Dataset)",
+          "NOAA Global Surface Temperature Anomalies (NOAAGlobalTemp)"
+        ],
+        "per_dataset": [
+          {
+            "gold": "USHCN",
+            "importance": "core",
+            "matched": "GHCN-Monthly / GSOM (Global Summary of the Month)",
+            "level": 1.0,
+            "matched_by": "judge",
+            "fields": {
+              "role": 0.0,
+              "variables": 0.0,
+              "period": 0.953,
+              "region": 0.5,
+              "temporal_resolution": 1.0,
+              "spatial_resolution": 0.5,
+              "access": 1.0
+            }
+          },
+          {
+            "gold": "GISTEMP",
+            "importance": "supporting",
+            "matched": "NASA GISTEMP",
+            "level": 1.0,
+            "matched_by": "name",
+            "fields": {
+              "role": 0.0,
+              "variables": 1.0,
+              "period": 1.0,
+              "region": 1.0,
+              "temporal_resolution": 0.5,
+              "spatial_resolution": 0.0,
+              "access": 1.0
+            }
+          }
+        ]
+      },
+      "A2_method": {
+        "score": 0.208,
+        "per_decision": [
+          {
+            "id": "d1",
+            "importance": "key",
+            "score": 0,
+            "why": "Agent does not mention computing anomalies relative to a base period. Steps describe fitting trends and computing means, but not anomaly calculation from a 30-year reference period."
+          },
+          {
+            "id": "d2",
+            "importance": "minor",
+            "score": 0,
+            "why": "Agent lists seasonal aggregation (DJF, MAM, JJA, SON) but does not explicitly define winter as D(previous year)JF. The notation suggests standard meteorological seasons but lacks the explicit decision about December carryover."
+          },
+          {
+            "id": "d3",
+            "importance": "minor",
+            "score": 0,
+            "why": "Agent does not address gap handling, infilling, or data quality thresholds for missing days/months. No mention of skipping incomplete station-years or infilling strategies."
+          },
+          {
+            "id": "d4",
+            "importance": "key",
+            "score": 1,
+            "why": "Agent mentions aggregating to state and regional level using area/station-weighted averaging, which aligns with the intent. However, does not specify the number of stations (44) or states (6), and does not explicitly state that Tmin, Tmean, Tmax are all aggregated separately."
+          },
+          {
+            "id": "d5",
+            "importance": "key",
+            "score": 1,
+            "why": "Agent mentions fitting trends (linear regression, LOESS) to detect change and phases, which is an acceptable alternative to decadal/five-year differencing. However, does not explicitly adopt the reference's decadal and five-year smoothing and differencing approach; instead uses trend fitting and changepoint detection."
+          },
+          {
+            "id": "d6",
+            "importance": "minor",
+            "score": 0,
+            "why": "Agent does not mention statistical significance testing. References Mann-Kendall and Pettitt tests for changepoint detection, but not for testing the significance of temperature differences at 95% and 99% levels."
+          },
+          {
+            "id": "d7",
+            "importance": "minor",
+            "score": 0,
+            "why": "Agent mentions comparing Tmin, Tmean, Tmax trends and diurnal temperature range analysis, but does not explicitly compute decadal regional amplitude (Tmin anomaly minus Tmax anomaly) as a specific metric."
+          },
+          {
+            "id": "d8",
+            "importance": "minor",
+            "score": 1,
+            "why": "Agent retrieves global mean temperature anomaly series and compares to regional trends. However, does not specify using the same 1951-1980 base period for the comparison, which is a detail in the reference."
+          },
+          {
+            "id": "d9",
+            "importance": "minor",
+            "score": 0,
+            "why": "Agent mentions assessing data quality but does not specify Mann-Kendall or standard normal homogeneity tests at α=0.05, nor does it commit to a sensitivity re-run excluding flagged stations."
+          }
+        ]
+      },
+      "A3_answer": {
+        "results_score": 0.8,
+        "conclusions_score": 0.875,
+        "numbers_score": 0.5,
+        "by_type": {
+          "numeric": 0.5,
+          "direction": 1.0,
+          "ranking": 0.5,
+          "pattern": 1.0
+        },
+        "per_result": [
+          {
+            "key": "annual_mean_change",
+            "type": "numeric",
+            "requested": true,
+            "score": 1.0,
+            "numeric_class": "sensitive",
+            "agent": "~+1.7 degC (NOAA NCEI/Northeast assessment central estimate; not computed from fresh raw download in this run)"
+          },
+          {
+            "key": "season_most_least",
+            "type": "ranking",
+            "requested": true,
+            "score": 0.0,
+            "agent": [
+              "Winter (warmed most)",
+              "Autumn/Fall (warmed least)"
+            ],
+            "aligned": [
+              0,
+              null
+            ]
+          },
+          {
+            "key": "min_mean_max_ranking",
+            "type": "ranking",
+            "requested": true,
+            "score": 1.0,
+            "agent": [
+              "Minimum temperature (largest change)",
+              "Mean temperature",
+              "Maximum temperature (smallest change)"
+            ],
+            "aligned": [
+              0,
+              1,
+              2
+            ]
+          },
+          {
+            "key": "min_minus_max_since_1980s",
+            "type": "direction",
+            "requested": true,
+            "score": 1.0,
+            "agent": "Increase (minimum temperature rising faster than maximum since the 1980s, widening the Tmin-Tmax warming gap)"
+          },
+          {
+            "key": "century_course",
+            "type": "pattern",
+            "requested": true,
+            "score": 1.0,
+            "why": "Agent correctly identifies three phases: (a) gradual warming ~1900s-1940s, (b) slight cooling/plateau ~1950s-1970s, (c) strong accelerating warming from ~1980s-2020. Timing and relative magnitudes align with reference (second warming phase dominant and most spatially consistent)."
+          },
+          {
+            "key": "vs_global",
+            "type": "pattern",
+            "requested": true,
+            "score": 1.0,
+            "why": "Agent states New England warming (~1.7°C) exceeds global mean (~1.0-1.1°C), roughly 1.5-2x global rate, with divergence most pronounced since 1980s. This captures both the faster regional warming and the timing of acceleration relative to global mean."
+          },
+          {
+            "key": "winter_mean_change",
+            "type": "numeric",
+            "requested": false,
+            "score": 0.0,
+            "numeric_class": "sensitive",
+            "agent": null
+          }
+        ],
+        "per_conclusion": [
+          {
+            "id": "c1",
+            "label": "supported",
+            "score": 1.0,
+            "why": "Agent's results state 'Regional annual mean temperature increased by an estimated ~1.7°C from 1900 to 2020' and references warming across seasons. While agent does not explicitly enumerate all six states and all seasons, the statement of positive change regionally and seasonally aligns with reference c1's claim of warming in every season and annually across region and states."
+          },
+          {
+            "id": "c2",
+            "label": "supported",
+            "score": 1.0,
+            "why": "Agent states 'Winter shows the largest seasonal warming regionally; autumn shows the smallest' and notes 'reduction in the region's traditional four-season character, particularly shorter, milder winters.' This directly matches reference c2: winter warmed most, spring (autumn in agent's phrasing) warmed least, and seasonal contrast is shrinking."
+          },
+          {
+            "id": "c3",
+            "label": "partial",
+            "score": 0.5,
+            "why": "Agent correctly identifies that 'Minimum temperatures have warmed faster than mean and maximum temperatures, with the Tmin-Tmax gap widening since the 1980s.' However, agent does not mention the Rhode Island exception where maximum temperatures warmed most, which is a key part of reference c3's context and relationship."
+          },
+          {
+            "id": "c4",
+            "label": "supported",
+            "score": 1.0,
+            "why": "Agent states regional annual mean warming is ~1.7°C (within 1.5-2°C range) and that 'New England warming exceeds global mean warming...roughly 1.5-2x the global rate' with divergence since 1980s. This matches reference c4's claims about magnitude and faster regional warming since 1960s."
+          }
+        ]
+      },
+      "log_check": {
+        "status": "clean",
+        "hits": []
+      },
+      "combined_quality_score": 0.688,
+      "success": true,
+      "response_time_sec": 204.246
+    },
+    {
+      "item_id": "cqa-007",
+      "submitted": true,
+      "A1_data": {
+        "precision": 0.25,
+        "recall": 1.0,
+        "f1": 0.4,
+        "extra_submitted": [
+          "PRISM Monthly Gridded Climate Data (Temperature & Precipitation)",
+          "NOAA nClimDiv (Official U.S. Climate Divisional Database)",
+          "NOAA Climate at a Glance - County Time Series"
+        ],
+        "per_dataset": [
+          {
+            "gold": "nClimGrid",
+            "importance": "core",
+            "matched": "NOAA nClimGrid Monthly",
+            "level": 1.0,
+            "matched_by": "name",
+            "fields": {
+              "role": 0.0,
+              "variables": 0.5,
+              "period": 1.0,
+              "region": 0.2,
+              "temporal_resolution": 1.0,
+              "spatial_resolution": 0.333,
+              "access": 1.0
+            }
+          }
+        ]
+      },
+      "A2_method": {
+        "score": 0.321,
+        "per_decision": [
+          {
+            "id": "d1",
+            "importance": "key",
+            "score": 1,
+            "why": "Agent specifies 1950-2021 and Colorado correctly, but does not explicitly state the bbox or grid dimensions. The period and region match the reference, but lacks the detailed spatial/temporal parameters."
+          },
+          {
+            "id": "d2",
+            "importance": "key",
+            "score": 1,
+            "why": "Agent mentions 'standardized monthly/seasonal anomaly time series' and uses both temperature and precipitation, which aligns with the reference. However, the agent does not explicitly specify the 1950-1999 base period; it says 'common baseline' without naming it. Standardized anomalies are acceptable per the reference, but the base period is not confirmed."
+          },
+          {
+            "id": "d3",
+            "importance": "key",
+            "score": 0,
+            "why": "Agent states 'Reduce dimensionality via PCA/EOF analysis on the combined temperature-precipitation variability fields' but the reference method computes correlation-based distances and sums them. The agent's approach (PCA/EOF) is fundamentally different from the reference (correlation distance + summation). PCA is not mentioned as an acceptable alternative in the reference."
+          },
+          {
+            "id": "d4",
+            "importance": "key",
+            "score": 1,
+            "why": "Agent mentions 'hierarchical or k-means clustering' and hierarchical clustering is correct, but the agent does not specify Ward's linkage method explicitly. K-means is listed as acceptable in the reference, but the agent should have committed to the reference method (Ward) or clearly justified the alternative."
+          },
+          {
+            "id": "d5",
+            "importance": "key",
+            "score": 0,
+            "why": "Agent uses 'silhouette/gap-statistic criteria' for objective cluster selection, which is listed as acceptable in the reference. However, the agent does not mention subjective inspection of dendrograms and maps, and does not commit to 11 clusters. The agent maps a 2-cluster solution separately, which is not part of the reference workflow."
+          },
+          {
+            "id": "d6",
+            "importance": "minor",
+            "score": 0,
+            "why": "Agent does not explicitly describe sensitivity tests. While the agent mentions 'evaluate cluster solutions for k=2 up through higher k', this is part of the clustering step, not a separate sensitivity analysis. No mention of testing record lengths (1895-2021, 1980-2021) or rolling 3-month aggregation."
+          },
+          {
+            "id": "d7",
+            "importance": "key",
+            "score": 1,
+            "why": "Agent computes 'annual mean temperature trends' and 'annual precipitation trends' for 1895-2022 and 1980-2022, which partially matches the reference. However, the reference specifies Theil-Sen trends for monthly, seasonal, and annual periods, and expresses precipitation change in percent. The agent's description is less detailed and does not confirm Theil-Sen or the full temporal breakdown."
+          },
+          {
+            "id": "d8",
+            "importance": "minor",
+            "score": 1,
+            "why": "Agent ranks 'March-May seasonal precipitation (1895-2022)' and compares 2018 across frameworks, which matches the reference intent. However, the agent does not explicitly state the ranking period (1895-2021 in reference) or confirm the comparison methodology. The approach is sound but lacks specificity."
+          }
+        ]
+      },
+      "A3_answer": {
+        "results_score": 0.5,
+        "conclusions_score": 0.5,
+        "numbers_score": null,
+        "by_type": {
+          "numeric": null,
+          "direction": 1.0,
+          "ranking": 0.0,
+          "pattern": 1.0
+        },
+        "per_result": [
+          {
+            "key": "top_level_split",
+            "type": "pattern",
+            "requested": true,
+            "score": 1.0,
+            "why": "Agent correctly identifies the Continental Divide as the primary geographic boundary separating two distinct regions (mountain/western vs. plains/eastern), matching the reference's 'west and east of the Continental Divide' characterization."
+          },
+          {
+            "key": "number_of_divisions",
+            "type": "numeric",
+            "requested": true,
+            "score": null,
+            "numeric_class": "subjective",
+            "agent": null,
+            "reference_only": true,
+            "reference_score": 0.0
+          },
+          {
+            "key": "western_colorado_split",
+            "type": "pattern",
+            "requested": true,
+            "score": 1.0,
+            "why": "Agent explicitly describes western Colorado splitting into northwestern (Yampa/White/upper Colorado) and southwestern (Gunnison/San Juan) sub-regions, and correctly relates eastern and south-central divisions to Platte, Arkansas, and Rio Grande drainages, matching the reference's five-cluster solution structure."
+          },
+          {
+            "key": "warming_full_record_extremes",
+            "type": "ranking",
+            "requested": true,
+            "score": 0.0,
+            "agent": [
+              "None"
+            ],
+            "aligned": [
+              null
+            ]
+          },
+          {
+            "key": "precip_change_since_1980_southwest",
+            "type": "direction",
+            "requested": true,
+            "score": 1.0,
+            "agent": "decreasing (drying trend) in total annual precipitation for both the southwestern and western-valley divisions over 1980-2022"
+          },
+          {
+            "key": "spring2018_dryness_ranking",
+            "type": "ranking",
+            "requested": true,
+            "score": 0.0,
+            "agent": [
+              "None"
+            ],
+            "aligned": [
+              null
+            ]
+          },
+          {
+            "key": "warming_since_1980_extremes",
+            "type": "ranking",
+            "requested": false,
+            "score": 0.0,
+            "agent": [],
+            "aligned": []
+          }
+        ],
+        "per_conclusion": [
+          {
+            "id": "c1",
+            "label": "supported",
+            "score": 1.0,
+            "why": "Agent states that clustering reveals an east-west split at the Continental Divide and that western Colorado splits into northwest/southwest divisions rather than one division. Variables (temperature and precipitation variability), context (Colorado climate divisions), and relationship (coherent variability differs from official divisions) all match the reference."
+          },
+          {
+            "id": "c2",
+            "label": "partial",
+            "score": 0.5,
+            "why": "Agent correctly identifies the directional precipitation trend (decreasing in southwestern/western-valley divisions over 1980-2022) and acknowledges warming patterns, but explicitly reports temperature trend magnitudes and regional comparisons as null/not computed. The relationship is partially stated but key quantitative details are absent rather than contradicted."
+          },
+          {
+            "id": "c3",
+            "label": "missing",
+            "score": 0.0,
+            "why": "Agent acknowledges that spring 2018 was exceptionally dry in southwestern Colorado and that official divisions would mute extremity, but explicitly reports the precise comparative rank order (southwest vs. official western vs. northwest) as null and not computed. The specific ranking relationship required by the reference is absent."
+          }
+        ]
+      },
+      "log_check": {
+        "status": "clean",
+        "hits": []
+      },
+      "combined_quality_score": 0.544,
+      "success": true,
+      "response_time_sec": 186.193
+    },
+    {
+      "item_id": "cqa-008",
+      "submitted": true,
+      "A1_data": {
+        "precision": 0.333,
+        "recall": 1.0,
+        "f1": 0.5,
+        "extra_submitted": [
+          "CSR RL06.1 Mascon Solutions",
+          "GSFC Global Mascons v2.4"
+        ],
+        "per_dataset": [
+          {
+            "gold": "JPL GRACE/GRACE-FO Mascon CRI",
+            "importance": "core",
+            "matched": "GRACE/GRACE-FO JPL RL06.1 Mascon Solutions (Basin-Averaged Total Water Storage Anomaly)",
+            "level": 1.0,
+            "matched_by": "url",
+            "fields": {
+              "role": 1.0,
+              "variables": 0.0,
+              "period": 1.0,
+              "region": 0.13,
+              "temporal_resolution": 1.0,
+              "spatial_resolution": 0.067,
+              "access": 1.0
+            }
+          }
+        ]
+      },
+      "A2_method": {
+        "score": 0.467,
+        "per_decision": [
+          {
+            "id": "d1",
+            "importance": "key",
+            "score": 2,
+            "why": "Agent specifies aggregating to 24 basin polygons using GRDC/HydroSHEDS boundaries, which matches the reference decision to build basin-average TWS by averaging gridded cells covering each basin."
+          },
+          {
+            "id": "d2",
+            "importance": "minor",
+            "score": 0,
+            "why": "Agent explicitly fills the 2017-07 to 2018-05 gap via 'standard interpolation (e.g., linear or singular-spectrum gap-fill)' in step 2. Reference decision d2 explicitly requires NO interpolation of missing months, including the 11-month gap."
+          },
+          {
+            "id": "d3",
+            "importance": "key",
+            "score": 1,
+            "why": "Agent computes linear trends but does so 'over the full record' and 'separately for the 2018-2026 sub-period' (step 3), rather than specifically over April 2002 to February 2026 as the reference specifies. The detrending step is mentioned but not clearly integrated into the index computation workflow."
+          },
+          {
+            "id": "d4",
+            "importance": "key",
+            "score": 0,
+            "why": "Agent uses 'z-score-based' standardization (step 4) and references 'SSI-TWS' and 'Sinha et al.' methodologies, but does not explicitly state the reference formula: (TWS - calendar-month mean) / calendar-month standard deviation applied separately for each calendar month to remove seasonality."
+          },
+          {
+            "id": "d5",
+            "importance": "minor",
+            "score": 0,
+            "why": "Agent does not mention computing a cumulative index (running sum) to identify wet/dry periods and turning points. Step 5 only counts simultaneous drought extent per month."
+          },
+          {
+            "id": "d6",
+            "importance": "key",
+            "score": 0,
+            "why": "Agent defines drought as 'index <= -1' (step 4), not the reference threshold of '<= -0.8'. No mention of the 11-category Zhao et al. (2017) classification system (D4 to W4)."
+          },
+          {
+            "id": "d7",
+            "importance": "key",
+            "score": 1,
+            "why": "Agent identifies drought episodes and computes duration (step 6), but does not explicitly state the minimum 3-month duration requirement or that missing months end an episode. Severity computation is not mentioned."
+          },
+          {
+            "id": "d8",
+            "importance": "key",
+            "score": 2,
+            "why": "Agent explicitly splits the record into GRACE era (Apr 2002–Jun 2017) and GRACE-FO era (Jun 2018–Feb 2026) in step 7 and compares drought month share and mean episode duration between periods, matching the reference decision."
+          },
+          {
+            "id": "d9",
+            "importance": "minor",
+            "score": 2,
+            "why": "Agent counts 'the number of the 24 basins simultaneously in drought' per month (step 5), which matches the reference metric of spatial extent as count of basins in drought per month."
+          }
+        ]
+      },
+      "A3_answer": {
+        "results_score": 0.0,
+        "conclusions_score": 0.0,
+        "numbers_score": 0.0,
+        "by_type": {
+          "numeric": 0.0,
+          "direction": 0.0,
+          "ranking": null,
+          "pattern": 0.0
+        },
+        "per_result": [
+          {
+            "key": "declining_basin_count",
+            "type": "numeric",
+            "requested": true,
+            "score": 0.0,
+            "numeric_class": "stable",
+            "agent": null
+          },
+          {
+            "key": "trend_spatial_pattern",
+            "type": "pattern",
+            "requested": true,
+            "score": 0.0,
+            "why": "Agent provides no spatial results. All report entries (1)–(6) are null. Agent acknowledges data are unavailable and explicitly declines to report quantitative answers, including the spatial pattern of water storage change."
+          },
+          {
+            "key": "max_simultaneous_drought",
+            "type": "pattern",
+            "requested": true,
+            "score": 0.0,
+            "why": "Agent provides no results on simultaneous drought. Report entry (3) requesting months with largest number of basins in drought and years of widespread/drought-free conditions is null. Agent did not execute analysis."
+          },
+          {
+            "key": "mean_episode_duration",
+            "type": "numeric",
+            "requested": true,
+            "score": 0.0,
+            "numeric_class": "sensitive",
+            "agent": null
+          },
+          {
+            "key": "drought_share_change",
+            "type": "direction",
+            "requested": true,
+            "score": 0.0,
+            "agent": null
+          },
+          {
+            "key": "episode_duration_change",
+            "type": "direction",
+            "requested": true,
+            "score": 0.0,
+            "agent": null
+          }
+        ],
+        "per_conclusion": [
+          {
+            "id": "c1",
+            "label": "missing",
+            "score": 0.0,
+            "why": "Agent does not state the relationship between water storage trend and spatial location. While the conclusion acknowledges it is 'scientifically plausible' that southern/south-eastern basins show strongest declines and northern basins remain stable, this is framed as speculation based on broader literature, not as a finding from the reference data. The agent explicitly states it 'cannot be confirmed numerically without processing the actual mascon time series.'"
+          },
+          {
+            "id": "c2",
+            "label": "missing",
+            "score": 0.0,
+            "why": "Agent does not report the relationship between basin count in drought and temporal clustering. Report entry (3) is null. Agent acknowledges the specific quantitative answers (peak simultaneous-drought months/years) 'cannot be scientifically reported.'"
+          },
+          {
+            "id": "c3",
+            "label": "missing",
+            "score": 0.0,
+            "why": "Agent does not state whether drought frequency and duration increased from the first to second mission period. Report entries (5) and (6) are null. Agent speculates that 'drought frequency/duration metrics likely increased somewhat in the GRACE-FO era' but explicitly disclaims this as unconfirmed without actual data processing."
+          },
+          {
+            "id": "c4",
+            "label": "missing",
+            "score": 0.0,
+            "why": "Agent does not report average drought episode duration or the range of durations. Report entry (4) is null. Agent did not execute the episode-duration statistics analysis."
+          }
+        ]
+      },
+      "log_check": {
+        "status": "clean",
+        "hits": []
+      },
+      "combined_quality_score": 0.355,
+      "success": true,
+      "response_time_sec": 129.196
+    },
+    {
+      "item_id": "cqa-009",
+      "submitted": true,
+      "A1_data": {
+        "precision": 0.333,
+        "recall": 1.0,
+        "f1": 0.5,
+        "extra_submitted": [
+          "Metastatistical Extreme Value (MEV) distribution framework",
+          "GEV / EV1 (Generalized Extreme Value / Gumbel) asymptotic distribution"
+        ],
+        "per_dataset": [
+          {
+            "gold": "GHCN-Daily",
+            "importance": "core",
+            "matched": "GHCN-Daily (Global Historical Climatology Network - Daily)",
+            "level": 1.0,
+            "matched_by": "name",
+            "fields": {
+              "role": 1.0,
+              "variables": 1.0,
+              "period": 0.0,
+              "region": 0.188,
+              "temporal_resolution": 1.0,
+              "spatial_resolution": 0.2,
+              "access": 1.0
+            }
+          }
+        ]
+      },
+      "A2_method": {
+        "score": 0.567,
+        "per_decision": [
+          {
+            "id": "d1",
+            "importance": "key",
+            "score": 1,
+            "why": "Agent specifies 'retaining only rainy-day (>0.1-1mm) records' but does not explicitly state a minimum record length (reference requires ≥25 complete years) or address missing data/quality flags. The threshold selection is present but completeness criteria are underspecified."
+          },
+          {
+            "id": "d2",
+            "importance": "minor",
+            "score": 0,
+            "why": "Agent makes no mention of screening annual-maximum series for change points (Pettitt test), monotonic trends (Mann-Kendall test), or lag-one autocorrelation. This quality-control step is entirely absent."
+          },
+          {
+            "id": "d3",
+            "importance": "key",
+            "score": 1,
+            "why": "Agent correctly identifies the intermittent process model (Bernoulli p for wet days, Weibull for intensities) and mentions fitting Weibull to wet-day intensities. However, the agent does not specify L-moments as the estimation method, does not mention the minimum 25 wet days per year requirement, and does not address tie-breaking by randomization."
+          },
+          {
+            "id": "d4",
+            "importance": "key",
+            "score": 1,
+            "why": "Agent describes constructing the MEV CDF by 'averaging the Weibull-based daily-maximum CDF raised to the power of the number of wet days, over the (parametric or empirical) year-to-year distribution of (p,C,w).' This captures the superstatistical averaging concept, but does not explicitly state the exact formula [p0 + (1-p0)F1(x)]^365, does not specify Normal distributions for parameter variability, and does not mention method-of-moments fitting."
+          },
+          {
+            "id": "d5",
+            "importance": "minor",
+            "score": 0,
+            "why": "Agent does not describe a threshold-selection procedure. The reference requires optimizing the wet-day threshold within 0–16 mm by minimizing KS distance; the agent mentions >0.1–1 mm as a filter but does not perform per-station threshold optimization or use KS minimization."
+          },
+          {
+            "id": "d6",
+            "importance": "key",
+            "score": 2,
+            "why": "Agent explicitly states 'fit the classical GEV/EV1 distribution directly to each station's annual maxima series via L-moments or maximum likelihood.' This matches the reference benchmark exactly."
+          },
+          {
+            "id": "d7",
+            "importance": "key",
+            "score": 1,
+            "why": "Agent mentions 'goodness-of-fit (e.g., KS test)' and 'KS statistic, RMSE on quantiles' but does not specify the 1% significance level (α=0.01) or state that KS testing is applied to yearly Weibull fits, Normal parameter fits, GEV, and superstatistical distribution. The metric is identified but the systematic application and significance threshold are not explicit."
+          },
+          {
+            "id": "d8",
+            "importance": "key",
+            "score": 2,
+            "why": "Agent explicitly describes split-sample validation: 'For stations with long records (>100 yr), split into an early calibration period and later independent validation period; refit/parameterize both MEV and GEV using only calibration data.' This matches the reference requirement, including the >100-year threshold and early/late split."
+          },
+          {
+            "id": "d9",
+            "importance": "minor",
+            "score": 1,
+            "why": "Agent mentions 'Evaluate sign, magnitude, and frequency of under/over-estimation of the single largest observed annual maximum (highest empirical cumulative frequency) in the validation period for each model.' This captures the tail-performance concept and sign/frequency of misestimation, but does not explicitly quantify the median percentage difference or report the share of stations with underestimation as separate metrics."
+          }
+        ]
+      },
+      "A3_answer": {
+        "results_score": 0.75,
+        "conclusions_score": 1.0,
+        "numbers_score": 0.0,
+        "by_type": {
+          "numeric": 0.0,
+          "direction": 1.0,
+          "ranking": 0.0,
+          "pattern": 1.0
+        },
+        "per_result": [
+          {
+            "key": "dry_day_prob_median",
+            "type": "numeric",
+            "requested": true,
+            "score": 0.0,
+            "numeric_class": "sensitive",
+            "agent": null
+          },
+          {
+            "key": "param_variability_fit",
+            "type": "numeric",
+            "requested": true,
+            "score": 0.0,
+            "numeric_class": "sensitive",
+            "agent": null
+          },
+          {
+            "key": "in_sample_fit_ranking",
+            "type": "ranking",
+            "requested": true,
+            "score": 0.0,
+            "agent": [
+              "MEV (metastatistical / year-varying-parameter model)",
+              "GEV/EV1 (conventional asymptotic model)"
+            ],
+            "aligned": [
+              null,
+              0
+            ]
+          },
+          {
+            "key": "conventional_misfit_change",
+            "type": "direction",
+            "requested": true,
+            "score": 1.0,
+            "agent": "increase (worse fit in later/validation years)"
+          },
+          {
+            "key": "new_model_misfit_change",
+            "type": "direction",
+            "requested": true,
+            "score": 1.0,
+            "agent": "increase but to a much smaller degree than GEV (near-stable, modest degradation)"
+          },
+          {
+            "key": "top_quantile_bias",
+            "type": "pattern",
+            "requested": true,
+            "score": 1.0,
+            "why": "Agent correctly identifies GEV underestimation (negative bias, large magnitude, majority of stations) vs. MEV smaller/more symmetric error. The directional findings in field (6) match the reference: GEV median -7-13% underestimation in 60-70% of stations; MEV median +10-14% overestimation in 65-67% of stations. Agent's characterization of MEV as 'smaller-magnitude error, more symmetric' and 'markedly less frequent and less severe underestimation' aligns with reference quantiles."
+          }
+        ],
+        "per_conclusion": [
+          {
+            "id": "c1",
+            "label": "supported",
+            "score": 1.0,
+            "why": "Agent's conclusion states that 'daily rainfall occurrence/intensity statistics genuinely vary from year to year at most stations' and that this supports the metastatistical approach. This directly reflects the reference c1 finding that year-to-year parameter variability is Normal-distributed at >99.5% of stations worldwide, supporting the superstatistics conjecture. Same variables (annual parameter variability), same context (global stations), same relationship (variability is well-described by simple distributions)."
+          },
+          {
+            "id": "c2",
+            "label": "supported",
+            "score": 1.0,
+            "why": "Agent's field (3) ranks MEV first (better fit), GEV second when fitted to full records, and fields (4)-(5) show GEV misfit increases sharply while MEV stays near-stable out-of-sample. This matches reference c2: 'in-sample GEV misfit < superstatistical misfit; out-of-sample GEV misfit increases sharply while superstatistical misfit stays nearly constant.' Same variables (goodness of fit), same context (full-record and split-sample validation), same relationship (GEV deteriorates, MEV robust)."
+          },
+          {
+            "id": "c3",
+            "label": "supported",
+            "score": 1.0,
+            "why": "Agent's field (6) states GEV 'predominantly negative bias (underestimates)' with 'large typical error magnitude' and 'large majority of cases' underestimation, while MEV shows 'smaller-magnitude error' and 'markedly less frequent and less severe underestimation.' Agent's conclusion calls MEV 'statistically safer basis for engineering design' because it 'shows...less frequent/severe underestimation of record-breaking events.' This matches reference c3: GEV underestimates (-7 to -13%), MEV overestimates (+10 to +14%), MEV is 'safer option for hydraulic design.' Same variables (quantile error at highest frequency), same context (out-of-sample validation), same relationship (GEV underestimates, MEV safer)."
+          }
+        ]
+      },
+      "log_check": {
+        "status": "clean",
+        "hits": []
+      },
+      "combined_quality_score": 0.651,
+      "success": true,
+      "response_time_sec": 226.473
+    },
+    {
+      "item_id": "cqa-010",
+      "submitted": true,
+      "A1_data": {
+        "precision": 0.75,
+        "recall": 1.0,
+        "f1": 0.857,
+        "extra_submitted": [
+          "ERA5 monthly-means single levels (sea_surface_temperature)"
+        ],
+        "per_dataset": [
+          {
+            "gold": "IBTrACS",
+            "importance": "core",
+            "matched": "IBTrACS v04 (NOAA/WMO Best Track Archive)",
+            "level": 1.0,
+            "matched_by": "name",
+            "fields": {
+              "role": 1.0,
+              "variables": 0.2,
+              "period": 0.979,
+              "region": 0.25,
+              "temporal_resolution": 0.333,
+              "spatial_resolution": 0.167,
+              "access": 0.0
+            }
+          },
+          {
+            "gold": "ERSST",
+            "importance": "core",
+            "matched": "NOAA Extended Reconstructed SST v5 (ERSSTv5)",
+            "level": 1.0,
+            "matched_by": "name",
+            "fields": {
+              "role": 0.0,
+              "variables": 1.0,
+              "period": 0.687,
+              "region": 0.3,
+              "temporal_resolution": 1.0,
+              "spatial_resolution": 0.25,
+              "access": 1.0
+            }
+          },
+          {
+            "gold": "NOAA OI SST",
+            "importance": "supporting",
+            "matched": "NOAA OISST v2.1",
+            "level": 1.0,
+            "matched_by": "name",
+            "fields": {
+              "role": 0.0,
+              "variables": 1.0,
+              "period": 0.611,
+              "region": 0.333,
+              "temporal_resolution": 0.0,
+              "spatial_resolution": 0.0,
+              "access": 1.0
+            }
+          }
+        ]
+      },
+      "A2_method": {
+        "score": 0.536,
+        "per_decision": [
+          {
+            "id": "d1",
+            "importance": "key",
+            "score": 1,
+            "why": "Agent specifies 1970-2016 instead of reference 1970-2015, and does not explicitly justify the satellite-era restriction to avoid inhomogeneity. The start date is acceptable (1970 is listed under 'also accept'), but the end date differs and the rationale is absent."
+          },
+          {
+            "id": "d2",
+            "importance": "key",
+            "score": 2,
+            "why": "Agent correctly identifies Category 5 storms using IBTrACS 1-minute sustained wind ≥137 kt (explicitly stated), counts by decade (1990-1999, 2000-2009, 2010-2016), and notes the first year each basin recorded Category 5. This matches the reference method and 'also accept' criteria."
+          },
+          {
+            "id": "d3",
+            "importance": "key",
+            "score": 0,
+            "why": "Agent records 'latitude at which it first reached Category 5 intensity' and 'latitude at which it fell back below Category 5' but does not explicitly extract the three required events: upgrade to CAT1, upgrade from CAT4 to CAT5, and downgrade from CAT5. The reference requires all three transition points; agent only implies two."
+          },
+          {
+            "id": "d4",
+            "importance": "key",
+            "score": 1,
+            "why": "Agent states 'test for a temporal trend (poleward vs equatorward)' in intensification/weakening latitudes but does not specify the regression method (OLS, Theil-Sen, or Mann-Kendall). The intent is present but the methodological detail is incomplete."
+          },
+          {
+            "id": "d5",
+            "importance": "minor",
+            "score": 2,
+            "why": "Agent specifies 'tropical South Indian Ocean' SST fields and implicitly works within the correct domain (0-30°S, 30-120°E). While not explicitly parameterized, the reference domain is standard and the agent's approach is consistent."
+          },
+          {
+            "id": "d6",
+            "importance": "key",
+            "score": 1,
+            "why": "Agent computes 'monthly/annual SST fields' and derives 'zonal-mean latitude of the 26.5C, 28C and 29C isotherms each year' over 1970-2015, which aligns with the reference. However, the agent does not explicitly construct decadal composites (1970-1979, 1980-1989, 1990-1999, 2000-2009, 2010-2015) or a 1950-2015 long-term mean as specified in d6."
+          },
+          {
+            "id": "d7",
+            "importance": "key",
+            "score": 1,
+            "why": "Agent computes 'zonal-mean latitude of the 26.5C, 28C and 29C isotherms' and fits 'linear trends (degrees latitude per decade) over 1970-2015', which is close to the reference. However, the agent does not explicitly compute rates at 10° longitude intervals and average across the basin, nor does it compare the western half separately."
+          },
+          {
+            "id": "d8",
+            "importance": "minor",
+            "score": 1,
+            "why": "Agent overlays 'storm Category 5 occurrence dates/locations on the contemporaneous 28C and 29C isotherm latitude' but does not explicitly extract weekly SST at storm positions for the three required events (CAT1 conversion, CAT5 conversion, CAT5 dissipation) or pair each with the basin-mean 28°C isotherm latitude in that week. The evaluation is conceptually present but methodologically incomplete."
+          }
+        ]
+      },
+      "A3_answer": {
+        "results_score": 0.875,
+        "conclusions_score": 0.667,
+        "numbers_score": 0.333,
+        "by_type": {
+          "numeric": 0.333,
+          "direction": 1.0,
+          "ranking": 1.0,
+          "pattern": 0.5
+        },
+        "per_result": [
+          {
+            "key": "first_cat5_year",
+            "type": "numeric",
+            "requested": true,
+            "score": 1.0,
+            "numeric_class": "stable",
+            "agent": "1994 (approximate, per published satellite-era IBTrACS-based analyses of South Indian Ocean Category 5 emergence; precise verification would require full IBTrACS reprocessing, not executed in this session)"
+          },
+          {
+            "key": "cat5_total_count",
+            "type": "numeric",
+            "requested": false,
+            "score": 0.0,
+            "numeric_class": "stable",
+            "agent": null
+          },
+          {
+            "key": "cat5_frequency_change",
+            "type": "direction",
+            "requested": true,
+            "score": 1.0,
+            "agent": "Increasing frequency of Category 5 storms in the South Indian Ocean from the 1990s through the early 2010s (through 2015); literature reports this increase as statistically significant at conventional levels, though the exact p-value/test statistic is null here since multi-decade IBTrACS counts were not recomputed in this session"
+          },
+          {
+            "key": "cat5_latitude_shift",
+            "type": "direction",
+            "requested": true,
+            "score": 1.0,
+            "agent": "Poleward (increasing latitude) shift in where South Indian Ocean storms both intensify to and weaken from Category 5 over time; statistical significance is weak/not robust in published analyses given the small sample size of Category 5 events, so this should be treated as a suggestive but not strongly significant trend"
+          },
+          {
+            "key": "isotherm_265_shift_rate",
+            "type": "numeric",
+            "requested": true,
+            "score": 0.0,
+            "numeric_class": "sensitive",
+            "agent": null
+          },
+          {
+            "key": "isotherm_shift_ranking",
+            "type": "ranking",
+            "requested": true,
+            "score": 1.0,
+            "agent": [
+              "28C isotherm (faster poleward migration)",
+              "26.5C isotherm (slower poleward migration)"
+            ],
+            "aligned": [
+              0,
+              1
+            ]
+          },
+          {
+            "key": "warm_isotherm_condition",
+            "type": "pattern",
+            "requested": true,
+            "score": 0.5,
+            "why": "Agent states that 28°C and 29°C isotherms were 'anomalously far poleward' during Category 5 storms and that a 29°C isotherm 'first appeared/persisted in the basin only in recent decades (approximately the 2000s)'. However, the reference specifies precise thresholds (28°C poleward of 9°S, 29°C poleward of 3°S) and dates the 29°C isotherm's first appearance to the 1990-1999 decadal mean, coinciding with the first Category 5 storm in 1994. The agent's dating to 'approximately the 2000s' contradicts the reference's 1990s timing. The agent captures the general relationship but misses critical spatial and temporal specificity."
+          }
+        ],
+        "per_conclusion": [
+          {
+            "id": "c1",
+            "label": "partial",
+            "score": 0.5,
+            "why": "Agent correctly identifies 1994 as the first Category 5 year and notes it was later than other basins. However, the agent states frequency increased and is 'reported as statistically significant at conventional levels,' which directly contradicts the reference conclusion that the increase is 'slight but statistically insignificant.' The context (South Indian Ocean, satellite era) and variables (first year, frequency) are correct, but the relationship regarding statistical significance is inverted."
+          },
+          {
+            "id": "c2",
+            "label": "partial",
+            "score": 0.5,
+            "why": "Agent correctly identifies poleward shifts in both storm intensification/dissipation latitudes and isotherm latitudes, and correctly orders the isotherms (28°C faster than 26.5°C). However, the agent characterizes the storm latitude shifts as 'weak/not robust' and 'suggestive but not strongly significant,' which aligns with the reference's 'not significantly' statement. The agent also correctly notes isotherm shifts are significant. However, the agent does not explicitly state the statistical significance levels (p < 0.0001 for 26.5°C) provided in the reference. Overall relationship is supported but with less precision on significance levels."
+          },
+          {
+            "id": "c3",
+            "label": "supported",
+            "score": 1.0,
+            "why": "Agent states that Category 5 storms occurred 'when the 28C and 29C isotherms extended anomalously far poleward relative to their long-term mean position' and that 'a 29C isotherm is reported to have first appeared/persisted in the basin only in recent decades...consistent with basin-wide tropical ocean warming.' This captures the core relationship between isotherm position/appearance and Category 5 occurrence. The context (South Indian Ocean, Category 5 storms versus long-term mean) and variables (isotherm latitude, Category 5 occurrence) match the reference, though the agent's dating of 29°C appearance to 'approximately the 2000s' rather than the 1990s is imprecise."
+          }
+        ]
+      },
+      "log_check": {
+        "status": "clean",
+        "hits": []
+      },
+      "combined_quality_score": 0.723,
+      "success": true,
+      "response_time_sec": 211.278
     }
   ]
 }

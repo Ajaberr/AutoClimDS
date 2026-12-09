@@ -38,7 +38,7 @@ from tests.shared_item_format import load_shared_items, validate_shared_item  # 
 DEFAULT_BENCHMARK_DIR = _REPO_ROOT / "tests" / "benchmark"
 DEFAULT_SUB_JSONL = _REPO_ROOT / "docs" / "reports" / "benchmark_answers.jsonl"
 DEFAULT_SCORE_JSON = _REPO_ROOT / "docs" / "reports" / "score_benchmark_answers.json"
-DEFAULT_ACTIVE_MODEL = "us.anthropic.claude-haiku-4-5-20251001-v1:0"
+DEFAULT_ACTIVE_MODEL = "us.anthropic.claude-sonnet-5"
 
 
 def _load_score_module():
@@ -152,7 +152,7 @@ def _build_benchmark_prompt(question: str) -> str:
         "BENCHMARK EVALUATION MODE (Non-Interactive, Single-Turn Structured Output):\n"
         "- Step 1 (A1): Use Knowledge Graph discovery tools (e.g. NASA CMR/NOAA/Simulation KG) to identify the exact authoritative datasets, variables, periods, resolutions, and official publisher access URLs.\n"
         "- Step 2 (A2): Formulate the complete, explicit scientific methodology and key analytical decisions/parameters.\n"
-        "- Step 3 (A3): Only run fast local/sample checks if available cleanly in <15s; NEVER launch multi-year (>1 year) Copernicus CDS/ESGF archive downloads and NEVER call literature/Semantic Scholar search tools (paper lookup is prohibited). Do NOT ask STOP_EXECUTION_AND_ASK_USER. Do NOT fabricate numbers—if raw multi-decade downloads are skipped, set unavailable numeric fields in A3.report to null and report scientifically grounded methodology/qualitative findings honestly.\n"
+        "- Step 3 (A3): Only run fast local/sample checks if available cleanly in <15s; NEVER launch multi-year (>1 year) Copernicus CDS/ESGF/ERDDAP/HTTP bulk downloads or year-by-year download loops and NEVER call literature/Semantic Scholar search tools (paper lookup is prohibited). Do NOT ask STOP_EXECUTION_AND_ASK_USER. Do NOT fabricate numbers—if raw multi-decade downloads are skipped, set unavailable numeric fields in A3.report to null and report scientifically grounded methodology/qualitative findings honestly.\n"
         "- End your Final Answer with ONE valid JSON object matching this exact schema:\n"
         '{"A1": [{"name": "<product>", "role": "<reference_observation|evaluated_product|predictor|auxiliary>", '
         '"variables": ["..."], "period": "...", "region": "...", "temporal_resolution": "...", '
@@ -163,15 +163,36 @@ def _build_benchmark_prompt(question: str) -> str:
     )
 
 
-def _extract_json_block(text: str) -> Optional[Dict[str, Any]]:
-    matches = re.findall(r"\{.*\}", text or "", re.S)
-    for raw in reversed(matches):
+def _repair_json_candidate(raw: str) -> Optional[Dict[str, Any]]:
+    cleaned = re.sub(r",(\s*[}\]])", r"\1", (raw or "").strip())
+    for suffix in ("", "}", "}}", "]}", "]}}"):
         try:
-            obj = json.loads(raw)
-            if isinstance(obj, dict) and any(k in obj for k in ("A1", "A2", "A3")):
-                return obj
+            obj = json.loads(cleaned + suffix)
+            if isinstance(obj, dict):
+                if (
+                    isinstance(obj.get("A2"), dict)
+                    and "A3" not in obj
+                    and isinstance(obj["A2"].get("A3"), dict)
+                ):
+                    obj["A3"] = obj["A2"].pop("A3")
+                if any(k in obj for k in ("A1", "A2", "A3")):
+                    return obj
         except Exception:
             continue
+    return None
+
+
+def _extract_json_block(text: str) -> Optional[Dict[str, Any]]:
+    fenced = re.findall(r"```(?:json)?\s*(\{.*?\})\s*```", text or "", re.S | re.I)
+    for raw in reversed(fenced):
+        obj = _repair_json_candidate(raw)
+        if obj is not None:
+            return obj
+    matches = re.findall(r"\{.*\}", text or "", re.S)
+    for raw in reversed(matches):
+        obj = _repair_json_candidate(raw)
+        if obj is not None:
+            return obj
     return None
 
 
@@ -278,23 +299,30 @@ def compute_combined_quality_score(
 def run_benchmark_suite(
     *,
     mode: str = "orchestrator",
-    judge_spec: str = "bedrock",
+    judge_spec: str = "bedrock:us.anthropic.claude-haiku-4-5-20251001-v1:0",
     model_id: str = DEFAULT_ACTIVE_MODEL,
     run_tag: str = "climate_bench_baseline",
     item_filter: Optional[List[str]] = None,
     max_items: Optional[int] = None,
-    max_iterations: int = 8,
-    max_execution_time: int = 120,
+    max_iterations: int = 12,
+    max_execution_time: Optional[int] = None,
     ledger_db_path: Optional[str] = None,
-    sub_out_path: Path = DEFAULT_SUB_JSONL,
-    score_out_path: Path = DEFAULT_SCORE_JSON,
+    sub_out_path: Optional[Path] = None,
+    score_out_path: Optional[Path] = None,
     report_md_path: Optional[str] = None,
     report_json_path: Optional[str] = None,
     write_ledger: bool = True,
 ) -> Dict[str, Any]:
     """Execute benchmark items through AutoClimDS, score with `score.py`, and log to ledger."""
-    # Ensure agents load active Bedrock model before import
+    # Ensure agents load active Bedrock model & autonomous benchmark mode before import
+    prev_model = os.environ.get("BEDROCK_MODEL_ID")
+    prev_bench_mode = os.environ.get("AUTOCLIMDS_BENCHMARK_MODE")
     os.environ["BEDROCK_MODEL_ID"] = model_id
+    os.environ["AUTOCLIMDS_BENCHMARK_MODE"] = "1"
+    if sub_out_path is None:
+        sub_out_path = DEFAULT_SUB_JSONL if write_ledger else None
+    if score_out_path is None:
+        score_out_path = DEFAULT_SCORE_JSON if write_ledger else None
 
     gold_items = load_shared_items(DEFAULT_BENCHMARK_DIR / "gold.jsonl", expected_kind="benchmark_gold")
     gold_map = {g["item_id"]: g for g in gold_items}
@@ -360,12 +388,15 @@ def run_benchmark_suite(
                         {"callbacks": [cb.handler]},
                     )
 
-                item_pool = ThreadPoolExecutor(max_workers=1)
-                try:
-                    fut = item_pool.submit(_invoke_orch)
-                    res = fut.result(timeout=max_execution_time + 10)
-                finally:
-                    item_pool.shutdown(wait=False, cancel_futures=True)
+                if max_execution_time is not None:
+                    item_pool = ThreadPoolExecutor(max_workers=1)
+                    try:
+                        fut = item_pool.submit(_invoke_orch)
+                        res = fut.result(timeout=max_execution_time + 10)
+                    finally:
+                        item_pool.shutdown(wait=False, cancel_futures=True)
+                else:
+                    res = _invoke_orch()
                 raw_out = str(res.get("output") or "")
                 # If agent hit iteration/time cap cleanly or returned prose, mark stop condition
                 if "Agent stopped due to iteration limit" in raw_out or "time limit" in raw_out.lower():
@@ -414,12 +445,13 @@ def run_benchmark_suite(
             "error_message": err_msg,
         }
 
-    # Write submissions JSONL
-    sub_out_path.parent.mkdir(parents=True, exist_ok=True)
-    sub_out_path.write_text(
-        "\n".join(json.dumps(s, ensure_ascii=False) for s in submissions) + "\n",
-        encoding="utf-8",
-    )
+    # Write submissions JSONL when requested (skipped on default dry-runs)
+    if sub_out_path is not None:
+        sub_out_path.parent.mkdir(parents=True, exist_ok=True)
+        sub_out_path.write_text(
+            "\n".join(json.dumps(s, ensure_ascii=False) for s in submissions) + "\n",
+            encoding="utf-8",
+        )
 
     # Score using Ray's exact score.py logic (+ BedrockJudge when --judge bedrock)
     score_mod = _load_score_module()
@@ -521,8 +553,9 @@ def run_benchmark_suite(
         "judge_usage": judge.usage if judge.on else None,
         "items": scored_items,
     }
-    score_out_path.parent.mkdir(parents=True, exist_ok=True)
-    score_out_path.write_text(json.dumps(summary_payload, indent=2, ensure_ascii=False), encoding="utf-8")
+    if score_out_path is not None:
+        score_out_path.parent.mkdir(parents=True, exist_ok=True)
+        score_out_path.write_text(json.dumps(summary_payload, indent=2, ensure_ascii=False), encoding="utf-8")
 
     if write_ledger:
         metrics_report.write_report(
@@ -531,26 +564,200 @@ def run_benchmark_suite(
             ledger_db_path=ledger_db_path,
         )
 
+    if prev_model is None:
+        os.environ.pop("BEDROCK_MODEL_ID", None)
+    else:
+        os.environ["BEDROCK_MODEL_ID"] = prev_model
+    if prev_bench_mode is None:
+        os.environ.pop("AUTOCLIMDS_BENCHMARK_MODE", None)
+    else:
+        os.environ["AUTOCLIMDS_BENCHMARK_MODE"] = prev_bench_mode
+
+    return summary_payload
+
+
+def rescore_saved_run(
+    *,
+    run_tag: str,
+    judge_spec: str = "bedrock:us.anthropic.claude-haiku-4-5-20251001-v1:0",
+    ledger_db_path: Optional[str] = None,
+    sub_out_path: Optional[Path] = DEFAULT_SUB_JSONL,
+    score_out_path: Optional[Path] = DEFAULT_SCORE_JSON,
+    benchmark_dir: Path = DEFAULT_BENCHMARK_DIR,
+) -> Dict[str, Any]:
+    """Re-parse and re-score saved ledger responses for `run_tag` without re-invoking the agent."""
+    import sqlite3
+
+    db_file = Path(query_ledger.get_ledger_db_path(ledger_db_path))
+    prev_logs: Dict[str, str] = {}
+    if sub_out_path and sub_out_path.exists():
+        for line in sub_out_path.read_text(encoding="utf-8").splitlines():
+            if not line.strip():
+                continue
+            row = json.loads(line)
+            prev_logs[row["item_id"]] = (row.get("artifacts") or {}).get("log", "")
+
+    conn = sqlite3.connect(str(db_file))
+    conn.row_factory = sqlite3.Row
+    db_rows = conn.execute(
+        "SELECT * FROM query_ledger WHERE run_tag=? ORDER BY id ASC", (run_tag,)
+    ).fetchall()
+    if not db_rows:
+        conn.close()
+        raise RuntimeError(f"No ledger rows found for run_tag={run_tag!r}")
+
+    gold_map = {
+        json.loads(line)["item_id"]: json.loads(line)
+        for line in (benchmark_dir / "gold.jsonl").read_text(encoding="utf-8").splitlines()
+        if line.strip()
+    }
+    submissions: List[Dict[str, Any]] = []
+    meta_by_id: Dict[str, Dict[str, Any]] = {}
+    for r in db_rows:
+        meta = json.loads(r["metadata_json"] or "{}")
+        iid = meta.get("benchmark_item_id")
+        if not iid or iid not in gold_map:
+            continue
+        sub = _normalize_submission(iid, r["response"] or "", [], prev_logs.get(iid, ""))
+        submissions.append(sub)
+        meta_by_id[iid] = {
+            "row_id": r["id"],
+            "success": bool(r["success"]),
+            "elapsed_sec": float(r["response_time_sec"] or 0.0),
+            "model_id": r["model_id"] or DEFAULT_ACTIVE_MODEL,
+        }
+
+    if sub_out_path is not None:
+        sub_out_path.parent.mkdir(parents=True, exist_ok=True)
+        sub_out_path.write_text(
+            "\n".join(json.dumps(s, ensure_ascii=False) for s in submissions) + "\n",
+            encoding="utf-8",
+        )
+
+    score_mod = _load_score_module()
+    if judge_spec == "bedrock" or judge_spec.startswith("bedrock:"):
+        j_model = judge_spec.split(":", 1)[1] if ":" in judge_spec else DEFAULT_ACTIVE_MODEL
+        judge = BedrockJudge(model_id=j_model)
+    else:
+        judge = score_mod.Judge(judge_spec)
+
+    subs_map = {s["item_id"]: s for s in submissions}
+
+    def _score_one(iid: str) -> Dict[str, Any]:
+        g = gold_map[iid]
+        s = subs_map[iid]
+        a1 = score_mod.score_a1(g, s, judge)
+        a2 = score_mod.score_a2(g, s, judge)
+        a3 = score_mod.score_a3(g, s, judge)
+        log_chk = score_mod.check_log(g, score_mod.read_log(s, None))
+        rec = {
+            "item_id": iid,
+            "submitted": True,
+            "A1_data": a1,
+            "A2_method": a2,
+            "A3_answer": a3,
+            "log_check": log_chk,
+        }
+        if log_chk["status"] == "source_accessed":
+            score_mod.zero_item(rec)
+            rec["zeroed"] = "source_accessed"
+        return rec
+
+    with ThreadPoolExecutor(max_workers=4 if judge.on else 1) as ex:
+        scored_items = list(ex.map(_score_one, [s["item_id"] for s in submissions]))
+
+    for rec in scored_items:
+        iid = rec["item_id"]
+        info = meta_by_id[iid]
+        comb = compute_combined_quality_score(rec, info["success"])
+        rec["combined_quality_score"] = comb
+        rec["success"] = info["success"]
+        rec["response_time_sec"] = info["elapsed_sec"]
+        a2_sc = rec["A2_method"].get("score")
+        a3 = rec["A3_answer"]
+        eval_label = (
+            "fail" if (not info["success"] or rec.get("zeroed"))
+            else "pass" if comb >= 0.5
+            else "partial"
+        )
+        notes = (
+            f"A1_F1={rec['A1_data'].get('f1')} | A2={a2_sc} | "
+            f"A3_res={a3.get('results_score')} | A3_concl={a3.get('conclusions_score')} | "
+            f"A3_num={a3.get('numbers_score')} | Combined={comb}"
+        )
+        conn.execute(
+            """
+            UPDATE query_ledger
+               SET evaluation=?, evaluation_notes=?,
+                   a1_f1=?, a2_score=?, a3_results_score=?,
+                   a3_conclusions_score=?, a3_numbers_score=?,
+                   combined_quality_score=?, log_check_status=?
+             WHERE id=?
+            """,
+            (
+                eval_label,
+                notes,
+                rec["A1_data"].get("f1"),
+                a2_sc,
+                a3.get("results_score"),
+                a3.get("conclusions_score"),
+                a3.get("numbers_score"),
+                comb,
+                rec["log_check"]["status"],
+                info["row_id"],
+            ),
+        )
+    conn.commit()
+    conn.close()
+
+    summary_payload = {
+        "run_tag": run_tag,
+        "mode": "orchestrator",
+        "model_id": meta_by_id[submissions[0]["item_id"]]["model_id"],
+        "judge": judge_spec,
+        "n_items": len(scored_items),
+        "judge_usage": judge.usage if judge.on else None,
+        "items": scored_items,
+    }
+    if score_out_path is not None:
+        score_out_path.parent.mkdir(parents=True, exist_ok=True)
+        score_out_path.write_text(json.dumps(summary_payload, indent=2, ensure_ascii=False), encoding="utf-8")
+
+    metrics_report.write_report(
+        output_md=metrics_report.DEFAULT_REPORT_MD,
+        output_json=metrics_report.DEFAULT_REPORT_JSON,
+        ledger_db_path=ledger_db_path,
+    )
     return summary_payload
 
 
 def _cli():
     parser = argparse.ArgumentParser(description="Run Climate Benchmark suite through AutoClimDS & score with climate_bench")
     parser.add_argument("--mode", choices=["orchestrator", "mock"], default="orchestrator")
-    parser.add_argument("--judge", default="bedrock", help="none | bedrock | bedrock:<model> | anthropic:<model> | openai:<model>")
+    parser.add_argument("--judge", default="bedrock:us.anthropic.claude-haiku-4-5-20251001-v1:0", help="none | bedrock | bedrock:<model> | anthropic:<model> | openai:<model>")
     parser.add_argument("--model-id", default=DEFAULT_ACTIVE_MODEL)
     parser.add_argument("--run-tag", default="climate_bench_baseline")
     parser.add_argument("--items", nargs="*", help="Subset of item_ids (e.g., cqa-001 cqa-006)")
     parser.add_argument("--max-items", type=int, help="Cap number of items")
-    parser.add_argument("--max-iterations", type=int, default=8)
-    parser.add_argument("--max-execution-time", type=int, default=120)
+    parser.add_argument("--max-iterations", type=int, default=12)
+    parser.add_argument("--max-execution-time", type=int, default=None, help="Optional per-item timeout in seconds (default: uncapped)")
     parser.add_argument("--ledger-db", help="Override ledger DB path")
-    parser.add_argument("--sub-out", default=str(DEFAULT_SUB_JSONL))
-    parser.add_argument("--score-out", default=str(DEFAULT_SCORE_JSON))
+    parser.add_argument("--sub-out", default=None)
+    parser.add_argument("--score-out", default=None)
     parser.add_argument("--no-ledger", action="store_true")
+    parser.add_argument("--rescore-run", help="Re-parse & re-score verbatim saved ledger responses for a run_tag")
     args = parser.parse_args()
 
-    out = run_benchmark_suite(
+    if args.rescore_run:
+        out = rescore_saved_run(
+            run_tag=args.rescore_run,
+            judge_spec=args.judge,
+            ledger_db_path=args.ledger_db,
+            sub_out_path=Path(args.sub_out) if args.sub_out else DEFAULT_SUB_JSONL,
+            score_out_path=Path(args.score_out) if args.score_out else DEFAULT_SCORE_JSON,
+        )
+    else:
+        out = run_benchmark_suite(
         mode=args.mode,
         judge_spec=args.judge,
         model_id=args.model_id,
@@ -560,10 +767,10 @@ def _cli():
         max_iterations=args.max_iterations,
         max_execution_time=args.max_execution_time,
         ledger_db_path=args.ledger_db,
-        sub_out_path=Path(args.sub_out),
-        score_out_path=Path(args.score_out),
+        sub_out_path=Path(args.sub_out) if args.sub_out else None,
+        score_out_path=Path(args.score_out) if args.score_out else None,
         write_ledger=not args.no_ledger,
-    )
+        )
     for rec in out["items"]:
         a3 = rec["A3_answer"]
         print(

@@ -356,20 +356,36 @@ class BedrockClaudeLLM(LLM):
             return f"DUMMY LLM RESPONSE: Bedrock is not configured. The prompt was: {prompt}"
         
         stop_sequences = stop or ["\nObservation:"]
-
+        payload = {
+            "anthropic_version": "bedrock-2023-05-31",
+            "max_tokens": 16384,
+            "messages": [{"role": "user", "content": prompt}],
+            "stop_sequences": stop_sequences,
+        }
+        if not any(t in (self.model_id or "").lower() for t in ("claude-5", "sonnet-5", "opus-5", "opus-4-7")):
+            payload["temperature"] = 0.1
         try:
-            body = json.dumps({
-                "anthropic_version": "bedrock-2023-05-31",
-                "max_tokens": 4096,
-                "messages": [{"role": "user", "content": prompt}],
-                "temperature": 0.1,
-                "stop_sequences": stop_sequences
-            })
-            response = self.bedrock.invoke_model(modelId=self.model_id, body=body)
-            response_body = json.loads(response["body"].read())
-            return response_body["content"][0]["text"].strip()
-        except Exception as e:
-            raise e
+            response = self.bedrock.invoke_model(modelId=self.model_id, body=json.dumps(payload))
+        except Exception as exc:
+            if "temperature" in payload and ("temperature" in str(exc).lower() or "deprecated" in str(exc).lower()):
+                payload.pop("temperature", None)
+                response = self.bedrock.invoke_model(modelId=self.model_id, body=json.dumps(payload))
+            elif "Legacy" in str(exc) or "ResourceNotFoundException" in type(exc).__name__:
+                fb = os.getenv("BEDROCK_FALLBACK_MODEL_ID", "us.anthropic.claude-haiku-4-5-20251001-v1:0")
+                if self.model_id != fb:
+                    self.model_id = fb
+                    response = self.bedrock.invoke_model(modelId=self.model_id, body=json.dumps(payload))
+                else:
+                    raise
+            else:
+                raise
+        response_body = json.loads(response["body"].read())
+        text_blocks = [
+            b.get("text", "")
+            for b in response_body.get("content", [])
+            if isinstance(b, dict) and b.get("type") == "text"
+        ]
+        return ("\n".join(text_blocks) if text_blocks else response_body["content"][0].get("text", "")).strip()
 
 class ClimateGraphConnector:
     """Connector to the real ClimaGraph on AWS Neptune Analytics - EXACT COPY"""
