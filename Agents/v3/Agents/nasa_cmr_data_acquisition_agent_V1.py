@@ -120,7 +120,7 @@ warnings.filterwarnings("ignore", category=UserWarning, module="pandas")
 
 # --- Configuration Constants ---
 BEDROCK_REGION = os.getenv("BEDROCK_REGION", "us-east-2")
-BEDROCK_MODEL_ID = os.getenv("BEDROCK_MODEL_ID", "us.anthropic.claude-sonnet-4-5-20250929-v1:0")
+BEDROCK_MODEL_ID = os.getenv("BEDROCK_MODEL_ID", "us.anthropic.claude-sonnet-5")
 NEPTUNE_REGION = os.getenv("NEPTUNE_REGION", "us-east-2")
 GRAPH_ID = os.getenv("GRAPH_ID", "g-xxxx")
 

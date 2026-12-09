@@ -1,17 +1,25 @@
-# LEAPAgent - All Dependencies
-# Core data science and ML packages
+# AutoClimDS v3 Container Dependencies
 pandas
 numpy
 torch
 transformers
+sentence-transformers
 matplotlib
 seaborn
 timm
 scikit-learn
+scipy
 
-# Web scraping and HTTP requests
+# Web scraping, HTTP, PDF & utilities
 requests
 beautifulsoup4
+fpdf
+cdsapi
+PyYAML
+pydantic
+python-dotenv
+tqdm
+huggingface-hub
 
 # Geospatial and scientific computing
 geopandas
@@ -20,6 +28,8 @@ xarray
 netCDF4
 cftime
 rasterio
+h5py
+zarr
 
 # Cloud and data processing
 boto3
@@ -27,16 +37,12 @@ s3fs
 botocore
 polars
 
-# LangChain and AI agents
-langchain
-langchain-core
-langchain-community
+# LangChain (0.3.x pinned for create_react_agent / AgentExecutor compatibility)
+langchain==0.3.27
+langchain-core==0.3.76
+langchain-community==0.3.29
+langchain-text-splitters==0.3.11
 duckduckgo-search
 
-# Streamlit and web app
+# Streamlit web app
 streamlit
-
-# Environment and utilities
-python-dotenv
-tqdm
-huggingface-hub

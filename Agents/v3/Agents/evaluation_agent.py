@@ -231,7 +231,7 @@ def run_selected_tests_and_log(
     results: List[Dict[str, Any]] = []
     loader = unittest.TestLoader()
     active_run_tag = run_tag or os.getenv("AUTOCLIMDS_RUN_TAG", "v3_default")
-    active_model = model_id or os.getenv("BEDROCK_MODEL_ID", "us.anthropic.claude-sonnet-4-5-20250929-v1:0")
+    active_model = model_id or os.getenv("BEDROCK_MODEL_ID", "us.anthropic.claude-sonnet-5")
 
     for item in plan["selected_items"]:
         target = item.get("unittest_target")

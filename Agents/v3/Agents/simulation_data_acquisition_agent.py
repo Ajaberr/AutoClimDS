@@ -101,7 +101,7 @@ except ImportError:
 
 # --- Configuration Constants ---
 BEDROCK_REGION = os.getenv("BEDROCK_REGION", "us-east-2")
-BEDROCK_MODEL_ID = os.getenv("BEDROCK_MODEL_ID", "us.anthropic.claude-sonnet-4-5-20250929-v1:0")
+BEDROCK_MODEL_ID = os.getenv("BEDROCK_MODEL_ID", "us.anthropic.claude-sonnet-5")
 DB_PATH = pathlib.Path(os.getenv("SIMULATION_DB_PATH", "climate_knowledge_graph.db"))
 
 # ESGF Configuration

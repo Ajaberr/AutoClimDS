@@ -120,7 +120,7 @@ warnings.filterwarnings("ignore", category=UserWarning, module="pandas")
 
 # --- Configuration Constants ---
 BEDROCK_REGION = os.getenv("BEDROCK_REGION", "us-east-2")
-BEDROCK_MODEL_ID = os.getenv("BEDROCK_MODEL_ID", "us.anthropic.claude-sonnet-4-5-20250929-v1:0")
+BEDROCK_MODEL_ID = os.getenv("BEDROCK_MODEL_ID", "us.anthropic.claude-sonnet-5")
 NEPTUNE_REGION = os.getenv("NEPTUNE_REGION", "us-east-2")
 GRAPH_ID = os.getenv("GRAPH_ID", "g-xxxx")
 
@@ -889,16 +889,13 @@ class BedrockClaudeLLM(LLM):
         stop_sequences = stop or ["\nObservation:"]
 
         try:
-            body = json.dumps({
-                "anthropic_version": "bedrock-2023-05-31",
-                "max_tokens": 4096,
-                "messages": [{"role": "user", "content": prompt}],
-                "temperature": 0.1,
-                "stop_sequences": stop_sequences
-            })
-            response = self.bedrock.invoke_model(modelId=self.model_id, body=body)
-            response_body = json.loads(response["body"].read())
-            return response_body["content"][0]["text"].strip()
+            from bedrock_helpers import invoke_bedrock_claude
+            text, _, used_model = invoke_bedrock_claude(
+                self.bedrock, self.model_id, [{"role": "user", "content": prompt}],
+                max_tokens=16384, temperature=0.1, stop_sequences=stop_sequences,
+            )
+            self.model_id = used_model
+            return text
         except Exception as e:
             raise e
 

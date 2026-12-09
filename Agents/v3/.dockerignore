@@ -1,0 +1,12 @@
+**/.env
+**/.env.*
+Agents/.streamlit/secrets.toml
+**/__pycache__/
+**/*.pyc
+**/*.pyo
+Agents/sessions/
+Agents/logs/
+Agents/query_ledger.db
+Agents/token_usage_log.csv
+.venv/
+*.log

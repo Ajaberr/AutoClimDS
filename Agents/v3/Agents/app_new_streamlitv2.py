@@ -1497,7 +1497,7 @@ class SafeStreamlitCallbackHandler(BaseCallbackHandler):
         self._active_tool = None
         self.input_tokens = 0
         self.output_tokens = 0
-        self.model_id = os.getenv("BEDROCK_MODEL_ID", "us.anthropic.claude-sonnet-4-5-20250929-v1:0")
+        self.model_id = os.getenv("BEDROCK_MODEL_ID", "us.anthropic.claude-sonnet-5")
     
     def on_llm_start(self, serialized: Dict[str, Any], prompts: list[str], **kwargs: Any) -> None:
         pass

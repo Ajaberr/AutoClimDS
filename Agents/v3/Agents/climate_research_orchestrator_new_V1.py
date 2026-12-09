@@ -249,7 +249,7 @@ def get_us_311_agent():
 
 
 BEDROCK_REGION = os.getenv("BEDROCK_REGION", "us-east-2")
-BEDROCK_MODEL_ID = os.getenv("BEDROCK_MODEL_ID", "us.anthropic.claude-haiku-4-5-20251001-v1:0")
+BEDROCK_MODEL_ID = os.getenv("BEDROCK_MODEL_ID", "us.anthropic.claude-sonnet-5")
 
 # Shared conversation context for LAMBDA repair loop
 _LAMBDA_CONTEXT: list = []
@@ -792,15 +792,10 @@ class CodeExecutionTool(BaseTool):
 
             def _lambda_bedrock_chat(messages):
                 try:
+                    from bedrock_helpers import invoke_bedrock_claude
                     _cl = boto3.client("bedrock-runtime", region_name=BEDROCK_REGION)
-                    _body = json.dumps({
-                        "anthropic_version": "bedrock-2023-05-31",
-                        "max_tokens": 16384,
-                        "messages": messages,
-                        "temperature": 0.1,
-                    })
-                    _resp = _cl.invoke_model(modelId=BEDROCK_MODEL_ID, body=_body)
-                    return json.loads(_resp["body"].read())["content"][0]["text"].strip()
+                    _txt, _, _ = invoke_bedrock_claude(_cl, BEDROCK_MODEL_ID, messages, max_tokens=16384, temperature=0.1)
+                    return _txt
                 except Exception as _e:
                     return f"[LLM Error] {_e}"
 

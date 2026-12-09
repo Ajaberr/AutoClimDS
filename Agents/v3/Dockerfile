@@ -9,13 +9,24 @@ RUN apt-get update && apt-get install -y \
     gdal-bin \
     && rm -rf /var/lib/apt/lists/*
 
+# Install CPU-only PyTorch first to keep the ECS image compact (~950MB vs 3GB+ CUDA)
+RUN pip install --no-cache-dir torch --index-url https://download.pytorch.org/whl/cpu
+
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
+
+# Pre-cache BGE embedding model so ECS replicas boot without HuggingFace cold-start delay
+RUN python -c "from sentence_transformers import SentenceTransformer; SentenceTransformer('BAAI/bge-small-en-v1.5')"
 
 COPY Agents/ ./Agents/
 
 WORKDIR /app/Agents
 
+ENV PYTHONUNBUFFERED=1 \
+    BEDROCK_REGION=us-east-2 \
+    BEDROCK_MODEL_ID=us.anthropic.claude-sonnet-5 \
+    BEDROCK_FALLBACK_MODEL_ID=us.anthropic.claude-haiku-4-5-20251001-v1:0
+
 EXPOSE 8501
 
-CMD ["streamlit", "run", "app_new_streamlitv2.py", "--server.port=8501", "--server.address=0.0.0.0"]
+CMD ["streamlit", "run", "app_new_streamlitv2.py", "--server.port=8501", "--server.address=0.0.0.0", "--server.headless=true"]

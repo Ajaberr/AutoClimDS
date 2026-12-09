@@ -55,7 +55,7 @@ load_dotenv()
 
 # --- Configuration Constants (EXACTLY like original) ---
 BEDROCK_REGION = os.getenv("BEDROCK_REGION", "us-east-2")
-BEDROCK_MODEL_ID = os.getenv("BEDROCK_MODEL_ID", "us.anthropic.claude-sonnet-4-5-20250929-v1:0")
+BEDROCK_MODEL_ID = os.getenv("BEDROCK_MODEL_ID", "us.anthropic.claude-sonnet-5")
 NEPTUNE_REGION = os.getenv("NEPTUNE_REGION", "us-east-2")
 GRAPH_ID = os.getenv("GRAPH_ID", "g-xxxx")
 EMBEDDING_MODEL_NAME = os.getenv("EMBEDDING_MODEL_NAME", "BAAI/bge-small-en-v1.5")

@@ -305,7 +305,7 @@ def log_query_entry(
     sha = commit_sha if commit_sha is not None else _current_commit_sha()
     val_json = json.dumps(validation_items_shown or [])
     meta_json = json.dumps(metadata or {}, default=str)
-    resolved_model = model_id or os.getenv("BEDROCK_MODEL_ID", "us.anthropic.claude-sonnet-4-5-20250929-v1:0")
+    resolved_model = model_id or os.getenv("BEDROCK_MODEL_ID", "us.anthropic.claude-sonnet-5")
     in_tok = int(input_tokens or 0)
     out_tok = int(output_tokens or 0)
     tot_tok = int(total_tokens) if total_tokens is not None else (in_tok + out_tok)
