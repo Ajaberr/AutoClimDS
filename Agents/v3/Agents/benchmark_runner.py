@@ -108,7 +108,11 @@ class _BenchCallback:
     """Minimal LangChain-compatible callback capturing tool traces, badges, and token usage."""
 
     def __init__(self):
-        from langchain.callbacks.base import BaseCallbackHandler
+        try:
+            from langchain.callbacks.base import BaseCallbackHandler
+        except ImportError:
+            class BaseCallbackHandler:  # type: ignore[no-redef]
+                pass
 
         self.tool_events: List[Dict[str, str]] = []
         self._active: Optional[Dict[str, str]] = None
