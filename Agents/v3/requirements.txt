@@ -19,6 +19,7 @@ PyYAML
 pydantic
 python-dotenv
 tqdm
+psutil
 
 # Geospatial and scientific computing
 geopandas

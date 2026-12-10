@@ -294,10 +294,76 @@ class ERA5MetadataLoader:
     def __init__(self, meta_dir: pathlib.Path = ERA5_META_DIR):
         self.meta_dir = meta_dir
         self.datasets: Dict[str, SimulationDataset] = {}
-        if not self.meta_dir.exists():
-            logger.warning("ERA5 metadata directory missing: %s", self.meta_dir)
-        else:
+        if self.meta_dir.exists():
             self._load_all()
+        else:
+            self._load_compact_or_sqlite_fallback()
+
+    def _load_compact_or_sqlite_fallback(self) -> None:
+        compact_path = CURRENT_DIR / "era5_compact_catalog.json"
+        if compact_path.exists():
+            try:
+                rows = json.loads(compact_path.read_text(encoding="utf-8"))
+                for r in rows:
+                    links = [
+                        DownloadLink(
+                            url=lk.get("url", ""),
+                            protocol=lk.get("protocol", "HTTPS"),
+                            description=lk.get("description", ""),
+                        )
+                        for lk in (r.get("download_links") or [])
+                        if isinstance(lk, dict) and lk.get("url")
+                    ]
+                    ds = SimulationDataset(
+                        dataset_id=r["dataset_id"],
+                        family="ERA5",
+                        title=r.get("title", r["dataset_id"]),
+                        description=r.get("description", ""),
+                        keywords=r.get("keywords") or [],
+                        variables=r.get("variables") or [],
+                        spatial_coverage=r.get("spatial_coverage", "Global"),
+                        temporal_coverage=r.get("temporal_coverage", ""),
+                        frequency=r.get("frequency"),
+                        provider=r.get("provider", "Copernicus C3S"),
+                        native_format=r.get("native_format", "NetCDF/GRIB"),
+                        api_endpoint=r.get("api_endpoint"),
+                        search_handles=r.get("search_handles") or {},
+                        download_links=links,
+                        extra=r.get("extra") or {},
+                    )
+                    self.datasets[ds.dataset_id] = ds
+                if self.datasets:
+                    logger.info("Loaded %d ERA5 datasets from compact catalog.", len(self.datasets))
+                    return
+            except Exception as exc:
+                logger.warning("Compact ERA5 catalog fallback failed: %s", exc)
+        if DB_PATH.exists():
+            try:
+                with sqlite3.connect(DB_PATH) as conn:
+                    conn.row_factory = sqlite3.Row
+                    for row in conn.execute("SELECT * FROM simulation_datasets WHERE family='ERA5'").fetchall():
+                        ds = SimulationDataset(
+                            dataset_id=row["dataset_id"],
+                            family="ERA5",
+                            title=row["title"] or row["dataset_id"],
+                            description=row["description"] or "",
+                            keywords=json.loads(row["keywords"] or "[]"),
+                            variables=json.loads(row["variables"] or "[]"),
+                            spatial_coverage=row["spatial_coverage"] or "Global",
+                            temporal_coverage=row["temporal_coverage"] or "",
+                            frequency=row["frequency"],
+                            provider=row["provider"] or "Copernicus C3S",
+                            native_format=row["native_format"] or "NetCDF/GRIB",
+                            api_endpoint=row["api_endpoint"],
+                            search_handles=json.loads(row["search_handles"] or "{}"),
+                            download_links=[],
+                            extra=json.loads(row["extra"] or "{}"),
+                        )
+                        self.datasets[ds.dataset_id] = ds
+                if self.datasets:
+                    logger.info("Loaded %d ERA5 datasets from SQLite simulation_datasets.", len(self.datasets))
+            except Exception as exc:
+                logger.warning("SQLite ERA5 fallback failed: %s", exc)
 
     def _load_all(self) -> None:
         for json_file in sorted(self.meta_dir.glob("dataset_*.json")):
@@ -425,16 +491,26 @@ class ERA5MetadataLoader:
             if query_lower:
                 haystack = " ".join(
                     [
+                        dataset.dataset_id.lower(),
                         dataset.title.lower(),
                         dataset.description.lower(),
                         " ".join(kw.lower() for kw in dataset.keywords),
+                        " ".join(v.lower() for v in dataset.variables[:60]),
                     ]
                 )
                 if query_lower in haystack:
-                    score += 1.0
+                    score += 1.5
+                else:
+                    tokens = [tok for tok in query_lower.replace("_", " ").split() if len(tok) > 2]
+                    matched_toks = sum(1 for tok in tokens if tok in haystack)
+                    if matched_toks:
+                        score += matched_toks / max(1, len(tokens))
             if variable and dataset.variables:
-                if variable.lower() in {v.lower() for v in dataset.variables}:
-                    score += 1.0
+                var_low = variable.lower()
+                var_space = var_low.replace("_", " ")
+                ds_vars_low = {v.lower() for v in dataset.variables}
+                if var_low in ds_vars_low or var_space in ds_vars_low or any(var_low in v for v in ds_vars_low):
+                    score += 1.2
             if temporal_hint and dataset.temporal_coverage:
                 if any(token in dataset.temporal_coverage.lower() for token in temporal_hint.lower().split()):
                     score += 0.5
@@ -468,7 +544,11 @@ class CMIP6MetadataLoader:
 
     def load_controlled_vocabularies(self) -> None:
         if not self.cv_dir.exists():
-            logger.warning("CMIP6 CV directory missing: %s", self.cv_dir)
+            compact = CURRENT_DIR / "cmip6_compact_catalog.json"
+            if compact.exists() or DB_PATH.exists():
+                logger.info("CMIP6 CV dir absent; using compact CMIP6 catalog / SQLite fallback.")
+            else:
+                logger.warning("CMIP6 CV directory missing: %s", self.cv_dir)
             return
         for cv_file in self.cv_dir.glob("CMIP6_*_id.json"):
             try:
@@ -592,22 +672,99 @@ class CMIP6MetadataLoader:
                 "grid_label": "gn",
             }
         """
-        if iter_cmip6_records is None:
-            logger.error("CMIP6 metadata iterator unavailable.")
-            return []
-
         results: List[SimulationDataset] = []
-        scanned = 0
-        for rec in iter_cmip6_records(str(self.meta_path)):
-            scanned += 1
-            if not isinstance(rec, dict):
-                continue
-            if self._record_matches(rec, filters):
-                dataset = self._enrich_record(rec)
-                results.append(dataset)
-                if len(results) >= limit:
-                    break
-        logger.info("CMIP6 search scanned %s entries, hits=%s", scanned, len(results))
+        if iter_cmip6_records is not None and self.meta_path.exists():
+            scanned = 0
+            for rec in iter_cmip6_records(str(self.meta_path)):
+                scanned += 1
+                if not isinstance(rec, dict):
+                    continue
+                if self._record_matches(rec, filters):
+                    results.append(self._enrich_record(rec))
+                    if len(results) >= limit:
+                        break
+            logger.info("CMIP6 search scanned %s entries, hits=%s", scanned, len(results))
+            if results:
+                return results
+
+        # Compact JSON + SQLite fallback when full 520MB JSON is absent
+        compact_path = CURRENT_DIR / "cmip6_compact_catalog.json"
+        if compact_path.exists():
+            try:
+                rows = json.loads(compact_path.read_text(encoding="utf-8"))
+                for r in rows:
+                    drs = (r.get("search_handles") or {}).get("drs") or {}
+                    if self._record_matches(drs, filters):
+                        links = [
+                            DownloadLink(
+                                url=lk.get("url", ""),
+                                protocol=lk.get("protocol", "HTTPS"),
+                                description=lk.get("description", ""),
+                            )
+                            for lk in (r.get("download_links") or [])
+                            if isinstance(lk, dict) and lk.get("url")
+                        ]
+                        results.append(
+                            SimulationDataset(
+                                dataset_id=r["dataset_id"],
+                                family="CMIP6",
+                                title=r.get("title", r["dataset_id"]),
+                                description=r.get("description", ""),
+                                keywords=r.get("keywords") or [],
+                                variables=r.get("variables") or [],
+                                spatial_coverage=r.get("spatial_coverage", ""),
+                                temporal_coverage=r.get("temporal_coverage", ""),
+                                frequency=r.get("frequency"),
+                                provider=r.get("provider"),
+                                native_format=r.get("native_format", "Zarr / NetCDF"),
+                                api_endpoint=r.get("api_endpoint"),
+                                search_handles=r.get("search_handles") or {},
+                                download_links=links,
+                                extra=r.get("extra") or {},
+                            )
+                        )
+                        if len(results) >= limit:
+                            break
+                if results:
+                    return results
+            except Exception as exc:
+                logger.warning("Compact CMIP6 catalog search error: %s", exc)
+
+        if DB_PATH.exists():
+            try:
+                with sqlite3.connect(DB_PATH) as conn:
+                    conn.row_factory = sqlite3.Row
+                    for row in conn.execute("SELECT * FROM simulation_datasets WHERE family='CMIP6'").fetchall():
+                        sh = json.loads(row["search_handles"] or "{}")
+                        if self._record_matches(sh.get("drs") or {}, filters):
+                            links = [
+                                DownloadLink(**{k: lk.get(k) for k in ("url", "protocol", "description") if k in lk})
+                                for lk in json.loads(row["download_links"] or "[]")
+                                if isinstance(lk, dict) and lk.get("url")
+                            ]
+                            results.append(
+                                SimulationDataset(
+                                    dataset_id=row["dataset_id"],
+                                    family="CMIP6",
+                                    title=row["title"] or row["dataset_id"],
+                                    description=row["description"] or "",
+                                    keywords=json.loads(row["keywords"] or "[]"),
+                                    variables=json.loads(row["variables"] or "[]"),
+                                    spatial_coverage=row["spatial_coverage"] or "",
+                                    temporal_coverage=row["temporal_coverage"] or "",
+                                    frequency=row["frequency"],
+                                    provider=row["provider"],
+                                    native_format=row["native_format"] or "Zarr / NetCDF",
+                                    api_endpoint=row["api_endpoint"],
+                                    search_handles=sh,
+                                    download_links=links,
+                                    extra=json.loads(row["extra"] or "{}"),
+                                )
+                            )
+                            if len(results) >= limit:
+                                break
+            except Exception as exc:
+                logger.warning("SQLite CMIP6 search error: %s", exc)
         return results
 
     def _record_matches(self, rec: Dict[str, Any], filters: Dict[str, str]) -> bool:
@@ -631,8 +788,8 @@ class CMIP6MetadataLoader:
             minimal=True,
             latest=True,
         )
-        node, docs = esgf_search(query)
         links: List[DownloadLink] = []
+        node, docs = esgf_search(query)
         for doc in docs[:limit]:
             if not isinstance(doc, dict):
                 continue
@@ -642,16 +799,27 @@ class CMIP6MetadataLoader:
             protocol = "HTTPServer"
             if "thredds" in url.lower():
                 protocol = "THREDDS"
+            elif ".zmetadata" in url.lower() or "zarr" in url.lower():
+                protocol = "S3-Zarr-HTTPS"
             size_bytes = doc.get("size") or doc.get("size_bytes")
             description = doc.get("title") or doc.get("id") or ""
             links.append(
                 DownloadLink(
                     url=url,
                     protocol=protocol,
-                    description=f"{description} (ESGF node: {node})",
+                    description=f"{description} (node: {node})",
                     size_bytes=size_bytes,
                 )
             )
+        if not links and dataset.download_links:
+            links = list(dataset.download_links[:limit])
+        elif not links and (dataset.search_handles or {}).get("zstore"):
+            zs = dataset.search_handles["zstore"]
+            https_meta = zs.replace("s3://cmip6-pds/", "https://cmip6-pds.s3.amazonaws.com/").rstrip("/") + "/.zmetadata"
+            links = [
+                DownloadLink(url=https_meta, protocol="HTTPS", description="AWS Open Data CMIP6 Zarr metadata"),
+                DownloadLink(url=zs, protocol="S3-Zarr", description="AWS Open Data CMIP6 S3 Zarr"),
+            ]
         return links
 
 

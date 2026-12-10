@@ -48,6 +48,12 @@ VALID_METHOD_TYPES = (
     "mixed",
 )
 VALID_RES_TYPES = ("numeric", "direction", "ranking", "pattern", "trend")
+VALID_WORKFLOW_STAGES = (
+    "data_retrieval",
+    "methodology",
+    "computation_result",
+    "synthesis_conclusion",
+)
 
 
 def detect_item_kind(item: Dict[str, Any]) -> str:
@@ -93,6 +99,10 @@ def _validate_benchmark_gold_item(item: Dict[str, Any]) -> List[str]:
     if "method_type" in item and item["method_type"] not in VALID_METHOD_TYPES:
         errors.append(
             f"Invalid method_type '{item['method_type']}'. Must be one of {VALID_METHOD_TYPES}."
+        )
+    if "workflow_stage" in item and item["workflow_stage"] not in VALID_WORKFLOW_STAGES:
+        errors.append(
+            f"Invalid workflow_stage '{item['workflow_stage']}'. Must be one of {VALID_WORKFLOW_STAGES}."
         )
     task = item.get("task")
     if isinstance(task, dict):

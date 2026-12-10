@@ -1,7 +1,7 @@
 # AutoClimDS System Metrics & Performance Report
 
-- **Generated At:** `2026-12-09T05:43:32Z`
-- **Git Commit:** `72d9616`
+- **Generated At:** `2026-12-10T16:41:33Z`
+- **Git Commit:** `5e61dce`
 - **Ledger Source:** `C:\Users\ayon-\Desktop\AutoClimDS1\autoclimds\Agents\v3\Agents\query_ledger.db`
 
 ---
@@ -10,11 +10,11 @@
 
 | Metric | Value |
 | :--- | :--- |
-| **Queries Handled** | 36 |
-| **Success Rate** | 97.22% (35/36) |
-| **Evaluation Pass Rate** | 86.11% (pass=31, partial=4, fail=1) |
-| **Response Time (Avg / Median / P95)** | 57.799s / 6.27s / 226.473s |
-| **Ledger Link Reachability** | 80.25% (65/81) |
+| **Queries Handled** | 37 |
+| **Success Rate** | 97.3% (36/37) |
+| **Evaluation Pass Rate** | 86.49% (pass=32, partial=4, fail=1) |
+| **Response Time (Avg / Median / P95)** | 56.724s / 6.42s / 226.473s |
+| **Ledger Link Reachability** | 80.49% (66/82) |
 | **Total Tokens / Est. Cost** | 290,278 tokens / $1.7809 |
 | **Feedback Tickets** | Open: 2 / Closed: 2 |
 | **Local KG Datasets / Relationships** | 3498 datasets / 107 relationships (100.0% with HTTP links) |
@@ -25,13 +25,13 @@
 | :--- | :---: |
 | `developer/tester` | 6 |
 | `real user` | 7 |
-| `system test` | 23 |
+| `system test` | 24 |
 
 ## 3. Breakdown by Dataset / Agent Source
 
 | Source | Queries | Success Rate | Avg Latency | Link Reachability |
 | :--- | :---: | :---: | :---: | :---: |
-| `CMIP6` | 1 | 0.0% | 15.2s | 50.0% |
+| `CMIP6` | 2 | 50.0% | 16.611s | 66.67% |
 | `ERA5` | 8 | 100.0% | 117.327s | 68.0% |
 | `FEMA` | 2 | 100.0% | 5.685s | 100.0% |
 | `FloodNet` | 1 | 100.0% | 7.88s | 100.0% |
@@ -49,8 +49,8 @@
 - **SQLite KG Path:** `C:\Users\ayon-\Desktop\AutoClimDS1\autoclimds\Agents\v3\Agents\climate_knowledge_graph.db` (`exists=True`)
 - **Stored Datasets:** 3498 (`with_links=3498`)
 - **Dataset Relationships:** 107
-- **Simulation Catalog Rows (`simulation_datasets`):** 1
-- **Neptune `GRAPH_ID` Configured:** `False`
+- **Simulation Catalog Rows (`simulation_datasets`):** 847
+- **Neptune `GRAPH_ID` Configured:** `True`
 
 | Local KG Source | Datasets |
 | :--- | :---: |

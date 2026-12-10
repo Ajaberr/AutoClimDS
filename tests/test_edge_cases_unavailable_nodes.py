@@ -76,6 +76,69 @@ class TestUnavailableNodes(unittest.TestCase):
             normalized = kg_loader.normalize_links([None, {}, {"href": ""}])
             self.assertEqual(len(normalized), 3)
 
+    def test_cmip6_esgf_503_failover_to_aws_s3_zarr(self):
+        v3_root = REPO_ROOT / "Agents" / "v3"
+        if str(v3_root) not in sys.path:
+            sys.path.insert(0, str(v3_root))
+        from CMIP6Data import cmip6_meta_resolver
+
+        resp_503 = MagicMock(status_code=503)
+        with patch.object(cmip6_meta_resolver, "BACKOFF_SEC", 0.0), \
+             patch.object(cmip6_meta_resolver.requests, "get", return_value=resp_503):
+            node, docs = cmip6_meta_resolver.esgf_search({
+                "experiment_id": "ssp585",
+                "variable_id": "tas",
+                "limit": "3",
+            })
+        self.assertEqual(node, "aws-open-data:s3://cmip6-pds")
+        self.assertGreater(len(docs), 0)
+        self.assertTrue(any("cmip6-pds.s3.amazonaws.com" in u for u in (docs[0].get("url") or [])))
+
+    def test_chunked_ingestion_decompose_resume_and_memory_guard(self):
+        import pandas as pd
+        import chunked_ingestion
+
+        subq = chunked_ingestion.decompose_year_range(2020, 2022)
+        self.assertEqual([s["year"] for s in subq], [2020, 2021, 2022])
+        self.assertEqual(chunked_ingestion.extract_years_from_query("Trends from 1995 to 2018"), [1995, 2018])
+
+        with tempfile.TemporaryDirectory() as tmp:
+            ckpt = Path(tmp) / "yearly.csv"
+            pd.DataFrame([{"year": 2020, "val": 1.0}]).to_csv(ckpt, index=False)
+            seen = []
+
+            def step(yr):
+                seen.append(yr)
+                return pd.DataFrame([{"year": yr, "val": float(yr)}])
+
+            res = chunked_ingestion.run_yearly_pipeline([2020, 2021, 2022], step, checkpoint_csv=str(ckpt))
+            self.assertTrue(res["success"])
+            self.assertEqual(seen, [2021, 2022])
+            self.assertEqual(res["years_completed"], [2020, 2021, 2022])
+            saved = pd.read_csv(ckpt)
+            self.assertEqual(sorted(saved["year"].tolist()), [2020, 2021, 2022])
+
+            with patch.object(chunked_ingestion, "memory_usage_pct", return_value=95.0):
+                guarded = chunked_ingestion.run_yearly_pipeline([2023, 2024], step, max_memory_pct=85.0)
+                self.assertFalse(guarded["success"])
+                self.assertIn("Memory guard triggered", guarded["failures"][0]["error"])
+
+    def test_simulation_kg_compact_catalog_and_failover(self):
+        try:
+            import simulation_kg_agent as sim_kg
+        except ImportError as exc:
+            self.skipTest(f"simulation_kg_agent optional dependencies unavailable: {exc}")
+
+        era5_hits = sim_kg.ERA5_LOADER.search(query="precipitation", limit=3)
+        self.assertGreater(len(era5_hits), 0)
+
+        cmip6_hits = sim_kg.CMIP6_LOADER.search(filters={"experiment_id": "ssp585", "variable_id": "tas"}, limit=3)
+        self.assertGreater(len(cmip6_hits), 0)
+
+        with patch("requests.get", side_effect=requests.ConnectionError("ESGF down")):
+            links = sim_kg.CMIP6_LOADER.fetch_download_links(cmip6_hits[0], limit=3)
+        self.assertTrue(any("cmip6-pds.s3.amazonaws.com" in lk.url for lk in links))
+
 
 if __name__ == "__main__":
     unittest.main()

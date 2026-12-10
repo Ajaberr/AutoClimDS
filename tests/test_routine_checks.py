@@ -215,6 +215,46 @@ class TestRoutineChecks(unittest.TestCase):
             self.assertEqual(rep["benchmark_baseline"]["n_items"], 3)
             self.assertIn("Climate Benchmark Baseline", md)
 
+    def test_unit_benchmark_suite_validates_and_runs_mock(self):
+        import benchmark_runner
+        from tests.shared_item_format import VALID_WORKFLOW_STAGES
+
+        unit_gold_path = REPO_ROOT / "tests" / "benchmark" / "unit_gold.jsonl"
+        unit_tasks_path = REPO_ROOT / "tests" / "benchmark" / "unit_tasks.jsonl"
+        self.assertTrue(unit_gold_path.exists(), "tests/benchmark/unit_gold.jsonl must exist")
+        self.assertTrue(unit_tasks_path.exists(), "tests/benchmark/unit_tasks.jsonl must exist")
+
+        unit_items = load_shared_items(unit_gold_path, expected_kind="benchmark_gold")
+        self.assertGreaterEqual(len(unit_items), 100)
+        stages = {it.get("workflow_stage") for it in unit_items}
+        self.assertEqual(stages, set(VALID_WORKFLOW_STAGES))
+
+        with tempfile.TemporaryDirectory() as tmp:
+            db_path = str(Path(tmp) / "unit_ledger.db")
+            kg_path = str(Path(tmp) / "unit_kg.db")
+            sub_path = Path(tmp) / "unit_sub.jsonl"
+            score_path = Path(tmp) / "unit_score.json"
+            rep_md = str(Path(tmp) / "unit_rep.md")
+            rep_json = str(Path(tmp) / "unit_rep.json")
+            sqlite3.connect(kg_path).close()
+
+            out = benchmark_runner.run_benchmark_suite(
+                mode="mock",
+                judge_spec="none",
+                run_tag="mock_unit_test",
+                suite="unit",
+                max_items=4,
+                ledger_db_path=db_path,
+                sub_out_path=sub_path,
+                score_out_path=score_path,
+                report_md_path=rep_md,
+                report_json_path=rep_json,
+                write_ledger=True,
+            )
+            self.assertEqual(out["n_items"], 4)
+            self.assertTrue(sub_path.exists())
+            self.assertTrue(score_path.exists())
+
     def test_guides_present(self):
         dev_guide = REPO_ROOT / "docs" / "DEVELOPER_GUIDE.md"
         user_guide = REPO_ROOT / "docs" / "USER_GUIDE.md"

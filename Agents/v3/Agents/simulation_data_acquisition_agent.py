@@ -109,9 +109,10 @@ ESGF_NODES = [
     "https://esgf-node.llnl.gov",
     "https://esgf-data.dkrz.de",
     "https://esgf-node.ipsl.upmc.fr",
+    "https://esgf-node.ornl.gov",
 ]
 ESGF_API_PATH = "/esg-search/search"
-ESGF_TIMEOUT = 30
+ESGF_TIMEOUT = 10
 
 # --- AWS Bedrock LLM ---
 class BedrockClaudeLLM(LLM):
@@ -417,37 +418,68 @@ class ERA5DownloadHandler:
                 downloaded_files = []
                 total_size = 0
 
-                for year in sorted(years):
+                import gc
+                try:
+                    from chunked_ingestion import memory_usage_pct
+                except ImportError:
+                    memory_usage_pct = lambda: None
+
+                ordered_years = sorted(years)
+                failed_years = []
+                for year in ordered_years:
+                    mem = memory_usage_pct()
+                    if mem is not None and mem >= 85.0:
+                        failed_years.append({"year": year, "error": f"Memory guard ({mem:.1f}% >= 85%)"})
+                        break
+
                     chunk_payload = base_payload.copy()
                     chunk_payload["year"] = [year]
 
-                    # Generate chunk filename: inject year before extension
                     p = Path(output_file)
                     chunk_filename = p.parent / f"{p.stem}_{year}{p.suffix}"
                     chunk_file_str = str(chunk_filename)
 
-                    logger.info(f"Downloading chunk: {year} -> {chunk_file_str}")
+                    if chunk_filename.exists() and chunk_filename.stat().st_size > 0:
+                        logger.info(f"Reusing cached yearly chunk: {chunk_file_str}")
+                        total_size += chunk_filename.stat().st_size
+                        downloaded_files.append(chunk_file_str)
+                        continue
 
+                    logger.info(f"Downloading single-year sub-query {year} -> {chunk_file_str}")
                     try:
                         self.client.retrieve(slug, chunk_payload, chunk_file_str)
-
                         if Path(chunk_file_str).exists():
                             sz = Path(chunk_file_str).stat().st_size
                             total_size += sz
                             downloaded_files.append(chunk_file_str)
                         else:
-                            logger.error(f"Chunk download failed (file missing): {chunk_file_str}")
+                            failed_years.append({"year": year, "error": "Downloaded file missing"})
                     except Exception as e:
                         logger.error(f"Chunk download error for {year}: {e}")
-                        return {"success": False, "error": f"Failed to download chunk {year}: {str(e)}"}
+                        failed_years.append({"year": year, "error": str(e)})
+                    finally:
+                        gc.collect()
+
+                if failed_years and not downloaded_files:
+                    return {
+                        "success": False,
+                        "error": f"Failed yearly sub-queries: {failed_years}",
+                        "subqueries_total": len(ordered_years),
+                        "subqueries_succeeded": 0,
+                        "subqueries_failed": len(failed_years),
+                    }
 
                 return {
-                    "success": True,
+                    "success": len(failed_years) == 0,
                     "output_file": downloaded_files,
                     "file_size_bytes": total_size,
                     "dataset_id": dataset_id,
                     "payload": base_payload,
                     "chunked": True,
+                    "subqueries_total": len(ordered_years),
+                    "subqueries_succeeded": len(downloaded_files),
+                    "subqueries_failed": len(failed_years),
+                    "failed_years": failed_years,
                 }
 
             # --- STANDARD SINGLE DOWNLOAD ---
@@ -583,7 +615,42 @@ class CMIP6DownloadHandler:
                     logger.warning(f"ESGF node {node_url} failed: {e}")
                     continue
 
-            return []
+            # Fallback 2: AWS Open Data CMIP6 Zarr store (stored links / zstore / compact catalog)
+            aws_links = []
+            dl_raw = dataset_info.get("download_links")
+            if isinstance(dl_raw, str):
+                try:
+                    dl_raw = json.loads(dl_raw)
+                except Exception:
+                    dl_raw = []
+            for lk in (dl_raw or []):
+                if isinstance(lk, dict) and lk.get("url"):
+                    u = str(lk["url"])
+                    aws_links.append({
+                        "url": u,
+                        "filename": u.rstrip("/").split("/")[-1] or "cmip6.zarr",
+                        "size": 0,
+                        "checksum": "",
+                        "protocol": lk.get("protocol", "S3-Zarr"),
+                    })
+            zstore = search_handles.get("zstore")
+            if not aws_links and zstore:
+                https_meta = zstore.replace("s3://cmip6-pds/", "https://cmip6-pds.s3.amazonaws.com/").rstrip("/") + "/.zmetadata"
+                aws_links.append({
+                    "url": zstore,
+                    "filename": "cmip6_zarr_store",
+                    "size": 0,
+                    "checksum": "",
+                    "protocol": "S3-Zarr",
+                })
+                aws_links.append({
+                    "url": https_meta,
+                    "filename": ".zmetadata",
+                    "size": 0,
+                    "checksum": "",
+                    "protocol": "HTTPS",
+                })
+            return aws_links[:limit]
 
         except Exception as e:
             logger.error(f"Failed to fetch CMIP6 download links: {e}")
@@ -592,8 +659,34 @@ class CMIP6DownloadHandler:
     def download_cmip6_file(
         self, url: str, output_file: str, verify_checksum: bool = False
     ) -> Dict[str, Any]:
-        """Download a single CMIP6 file via HTTP"""
+        """Download a single CMIP6 file via HTTP or stream from AWS Open Data S3 Zarr"""
         try:
+            if str(url).startswith("s3://") or ".zmetadata" in str(url) or "cmip6-pds" in str(url):
+                from chunked_ingestion import open_dataset_chunked
+                zsrc = str(url).replace("/.zmetadata", "")
+                out_nc = Path(output_file)
+                if out_nc.suffix.lower() not in (".nc", ".nc4"):
+                    out_nc = out_nc.with_suffix(".nc")
+                out_nc.parent.mkdir(parents=True, exist_ok=True)
+                ds = open_dataset_chunked(zsrc)
+                try:
+                    # Save bounded sample / first 12 time steps by default to stay memory-safe
+                    if "time" in ds.sizes and ds.sizes["time"] > 12:
+                        ds_sub = ds.isel(time=slice(0, 12))
+                    else:
+                        ds_sub = ds
+                    ds_sub.to_netcdf(str(out_nc))
+                finally:
+                    ds.close()
+                sz = out_nc.stat().st_size if out_nc.exists() else 0
+                return {
+                    "success": out_nc.exists(),
+                    "output_file": str(out_nc),
+                    "file_size_bytes": sz,
+                    "url": url,
+                    "skipped": False,
+                    "source": "AWS Open Data CMIP6 Zarr",
+                }
             output_path = Path(output_file)
             
             # Check if file already exists
@@ -1083,6 +1176,18 @@ class LoadNetCDFDataTool(BaseTool):
             return "Error: xarray not available. Install with: pip install xarray netcdf4"
         
         try:
+            if str(file_path).startswith(("s3://", "https://")) and ("cmip6-pds" in str(file_path) or ".zarr" in str(file_path)):
+                from chunked_ingestion import open_dataset_chunked
+                ds = open_dataset_chunked(file_path)
+                try:
+                    return (
+                        f"[CLOUD ZARR PREVIEW]: {file_path}\n"
+                        f"Dimensions: {dict(ds.sizes)}\n"
+                        f"Coordinates: {list(ds.coords)}\n"
+                        f"Data Variables: {list(ds.data_vars)}\n"
+                    )
+                finally:
+                    ds.close()
             file_path_obj = Path(file_path)
             if not file_path_obj.exists():
                 return f"File not found: {file_path}"

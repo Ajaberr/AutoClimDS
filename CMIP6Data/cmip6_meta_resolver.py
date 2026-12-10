@@ -41,15 +41,15 @@ ESGF_NODES = [
     "https://esgf-node.llnl.gov",
     "https://esgf-data.dkrz.de",
     "https://esgf-node.ipsl.upmc.fr",
+    "https://esgf-node.ornl.gov",
 ]
 ESGF_API = "/esg-search/search"
-HTTP_TIMEOUT = 30
-RETRIES_PER_NODE = 2
-BACKOFF_SEC = 1.5
+HTTP_TIMEOUT = 6
+RETRIES_PER_NODE = 1
+BACKOFF_SEC = 0.5
 
 # ---------- Output ----------
 OUTDIR = "cmip6_out"
-os.makedirs(OUTDIR, exist_ok=True)
 
 # ---------- DRS core fields ----------
 """
@@ -252,9 +252,51 @@ def _http_get_json(node: str, params: Dict[str, str]) -> Optional[Dict[str, Any]
     return None
 
 
+def _aws_cmip6_fallback_docs(params: Dict[str, str], limit: int = 5) -> List[Dict[str, Any]]:
+    """Resolve matching AWS Open Data CMIP6 S3 Zarr entries from compact local catalog when ESGF nodes return 503/timeout."""
+    here = os.path.dirname(os.path.abspath(__file__))
+    candidates = [
+        os.path.join(here, "..", "Agents", "cmip6_compact_catalog.json"),
+        os.path.join(os.getcwd(), "cmip6_compact_catalog.json"),
+    ]
+    cat_path = next((p for p in candidates if os.path.isfile(p)), None)
+    if not cat_path:
+        return []
+    try:
+        with open(cat_path, "r", encoding="utf-8") as f:
+            catalog = json.load(f)
+    except Exception:
+        return []
+
+    filter_keys = ("activity_id", "institution_id", "source_id", "experiment_id", "variant_label", "table_id", "variable_id", "grid_label")
+    docs: List[Dict[str, Any]] = []
+    for item in catalog:
+        drs = (item.get("search_handles") or {}).get("drs") or {}
+        ok = True
+        for k in filter_keys:
+            wanted = str(params.get(k) or "").strip().lower()
+            if wanted and str(drs.get(k) or "").strip().lower() != wanted:
+                ok = False
+                break
+        if not ok:
+            continue
+        zstore = (item.get("search_handles") or {}).get("zstore") or ""
+        https_meta = item.get("api_endpoint") or (zstore.replace("s3://cmip6-pds/", "https://cmip6-pds.s3.amazonaws.com/").rstrip("/") + "/.zmetadata")
+        docs.append({
+            "id": item.get("dataset_id"),
+            "title": item.get("title") or item.get("dataset_id"),
+            "url": [f"{https_meta}|application/zarr|HTTPServer", f"{zstore}|application/zarr|S3"],
+            "zstore": zstore,
+            "size": 0,
+        })
+        if len(docs) >= int(params.get("limit") or limit):
+            break
+    return docs
+
+
 def esgf_search(params: Dict[str, str]) -> Tuple[Optional[str], List[Dict[str, Any]]]:
     """
-    Try ESGF nodes in order. Return (node, docs) where docs is a list of hits.
+    Try ESGF nodes in order; fall back cleanly to AWS Open Data CMIP6 S3 Zarr registry on 503/timeouts.
     """
     for node in ESGF_NODES:
         js = _http_get_json(node, params)
@@ -263,6 +305,9 @@ def esgf_search(params: Dict[str, str]) -> Tuple[Optional[str], List[Dict[str, A
         docs = js.get("response", {}).get("docs", [])
         if docs:
             return node, docs
+    aws_docs = _aws_cmip6_fallback_docs(params)
+    if aws_docs:
+        return "aws-open-data:s3://cmip6-pds", aws_docs
     return None, []
 
 
@@ -285,7 +330,7 @@ def pick_first_file_url(doc: Dict[str, Any]) -> Optional[str]:
     return None
 
 
-def download_file(url: str, outdir: str) -> str:
+def download_file(url: str, outdir: str = OUTDIR) -> str:
     """
     Stream download a file to 'outdir'. The filename is derived from the URL.
     Returns the local path.

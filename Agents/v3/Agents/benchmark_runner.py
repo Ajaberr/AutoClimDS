@@ -306,6 +306,7 @@ def run_benchmark_suite(
     judge_spec: str = "bedrock:us.anthropic.claude-haiku-4-5-20251001-v1:0",
     model_id: str = DEFAULT_ACTIVE_MODEL,
     run_tag: str = "climate_bench_baseline",
+    suite: str = "paper",
     item_filter: Optional[List[str]] = None,
     max_items: Optional[int] = None,
     max_iterations: int = 12,
@@ -328,12 +329,18 @@ def run_benchmark_suite(
     if score_out_path is None:
         score_out_path = DEFAULT_SCORE_JSON if write_ledger else None
 
-    gold_items = load_shared_items(DEFAULT_BENCHMARK_DIR / "gold.jsonl", expected_kind="benchmark_gold")
+    suite_norm = (suite or "paper").strip().lower()
+    if suite_norm not in ("paper", "unit"):
+        raise ValueError(f"Unsupported benchmark suite '{suite}'. Expected 'paper' or 'unit'.")
+    gold_name = "unit_gold.jsonl" if suite_norm == "unit" else "gold.jsonl"
+    tasks_name = "unit_tasks.jsonl" if suite_norm == "unit" else "tasks.jsonl"
+
+    gold_items = load_shared_items(DEFAULT_BENCHMARK_DIR / gold_name, expected_kind="benchmark_gold")
     gold_map = {g["item_id"]: g for g in gold_items}
 
     tasks = [
         json.loads(ln)
-        for ln in (DEFAULT_BENCHMARK_DIR / "tasks.jsonl").read_text(encoding="utf-8").splitlines()
+        for ln in (DEFAULT_BENCHMARK_DIR / tasks_name).read_text(encoding="utf-8").splitlines()
         if ln.strip()
     ]
     if item_filter:
@@ -741,6 +748,7 @@ def _cli():
     parser.add_argument("--judge", default="bedrock:us.anthropic.claude-haiku-4-5-20251001-v1:0", help="none | bedrock | bedrock:<model> | anthropic:<model> | openai:<model>")
     parser.add_argument("--model-id", default=DEFAULT_ACTIVE_MODEL)
     parser.add_argument("--run-tag", default="climate_bench_baseline")
+    parser.add_argument("--suite", choices=["paper", "unit"], default="paper")
     parser.add_argument("--items", nargs="*", help="Subset of item_ids (e.g., cqa-001 cqa-006)")
     parser.add_argument("--max-items", type=int, help="Cap number of items")
     parser.add_argument("--max-iterations", type=int, default=12)
@@ -766,6 +774,7 @@ def _cli():
         judge_spec=args.judge,
         model_id=args.model_id,
         run_tag=args.run_tag,
+        suite=args.suite,
         item_filter=args.items,
         max_items=args.max_items,
         max_iterations=args.max_iterations,

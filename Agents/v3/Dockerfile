@@ -19,6 +19,8 @@ RUN pip install --no-cache-dir --extra-index-url https://download.pytorch.org/wh
 RUN TRANSFORMERS_VERBOSITY=debug python -c "from transformers import PreTrainedModel; from sentence_transformers import SentenceTransformer; SentenceTransformer('BAAI/bge-small-en-v1.5')"
 
 COPY Agents/ ./Agents/
+COPY CMIP6Data/ ./CMIP6Data/
+COPY ERA5Data/ ./ERA5Data/
 
 WORKDIR /app/Agents
 

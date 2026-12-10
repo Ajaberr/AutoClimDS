@@ -1,20 +1,21 @@
 {
-  "generated_at": "2026-12-09T05:43:32Z",
-  "commit_sha": "72d9616",
+  "generated_at": "2026-12-10T16:41:33Z",
+  "commit_sha": "5e61dce",
   "ledger_db_path": "C:\\Users\\ayon-\\Desktop\\AutoClimDS1\\autoclimds\\Agents\\v3\\Agents\\query_ledger.db",
   "ledger_metrics": {
-    "total_queries": 36,
-    "success_count": 35,
-    "success_rate": 97.22,
-    "avg_response_time_sec": 57.799,
-    "median_response_time_sec": 6.27,
+    "total_queries": 37,
+    "success_count": 36,
+    "success_rate": 97.3,
+    "avg_response_time_sec": 56.724,
+    "median_response_time_sec": 6.42,
     "p95_response_time_sec": 226.473,
     "by_initiator": {
-      "system test": 23,
+      "system test": 24,
       "developer/tester": 6,
       "real user": 7
     },
     "by_source": {
+      "CMIP6": 2,
       "ERA5": 8,
       "US311": 7,
       "KG_Health": 4,
@@ -25,56 +26,56 @@
       "FEMA": 2,
       "FloodSimBench": 1,
       "MRMS": 1,
-      "FloodNet": 1,
-      "CMIP6": 1
+      "FloodNet": 1
     },
     "tickets_open": 2,
     "tickets_closed": 2,
-    "links_checked": 81,
-    "links_reachable": 65,
-    "link_reachability_pct": 80.25,
+    "links_checked": 82,
+    "links_reachable": 66,
+    "link_reachability_pct": 80.49,
     "total_input_tokens": 214441,
     "total_output_tokens": 75837,
     "total_tokens": 290278,
     "total_cost_usd": 1.780878,
     "eval_counts": {
-      "pass": 31,
+      "pass": 32,
       "partial": 4,
       "fail": 1,
       "pending_review": 0
     },
-    "eval_pass_rate_pct": 86.11
+    "eval_pass_rate_pct": 86.49
   },
   "by_source_detail": {
     "CMIP6": {
-      "total_queries": 1,
-      "success_count": 0,
-      "success_rate": 0.0,
-      "avg_response_time_sec": 15.2,
-      "median_response_time_sec": 15.2,
+      "total_queries": 2,
+      "success_count": 1,
+      "success_rate": 50.0,
+      "avg_response_time_sec": 16.611,
+      "median_response_time_sec": 16.611,
       "p95_response_time_sec": 15.2,
       "by_initiator": {
+        "system test": 1,
         "real user": 1
       },
       "by_source": {
-        "CMIP6": 1
+        "CMIP6": 2
       },
       "tickets_open": 1,
       "tickets_closed": 0,
-      "links_checked": 2,
-      "links_reachable": 1,
-      "link_reachability_pct": 50.0,
+      "links_checked": 3,
+      "links_reachable": 2,
+      "link_reachability_pct": 66.67,
       "total_input_tokens": 2150,
       "total_output_tokens": 515,
       "total_tokens": 2665,
       "total_cost_usd": 0.014175,
       "eval_counts": {
-        "pass": 0,
+        "pass": 1,
         "partial": 0,
         "fail": 1,
         "pending_review": 0
       },
-      "eval_pass_rate_pct": 0.0
+      "eval_pass_rate_pct": 50.0
     },
     "ERA5": {
       "total_queries": 8,
@@ -417,7 +418,7 @@
     "kg_db_exists": true,
     "stored_datasets": 3498,
     "dataset_relationships": 107,
-    "simulation_datasets": 1,
+    "simulation_datasets": 847,
     "datasets_with_links": 3498,
     "dataset_link_coverage_pct": 100.0,
     "sources_covered": {
@@ -429,7 +430,7 @@
       "MRMS": 17,
       "US311": 504
     },
-    "neptune_graph_id_configured": false
+    "neptune_graph_id_configured": true
   },
   "live_link_probe": null,
   "before_after_comparison": {

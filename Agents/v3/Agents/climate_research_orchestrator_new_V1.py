@@ -1280,6 +1280,11 @@ NEGATIVE CONSTRAINTS (STRICT):
    - *Bad*: "Florida is not supported. I will check NYC instead."
    - *Good*: "Florida is not supported. Stopping."
 
+**MULTI-YEAR SUB-QUERY DECOMPOSITION (AUTOMATIC MEMORY GUARD):**
+- When a user requests multi-year data (>1 year span), NEVER pull or load the entire multi-decade grid into memory at once.
+- Decompose the request internally into sequential 1-year sub-queries (year by year), apply spatial bounding-box and variable subsetting before computing, checkpoint each year's reduced summary/subset to disk, release memory (`ds.close()`, `gc.collect()`), and assemble the full multi-year answer transparently for the user.
+- For CMIP6, prefer ESGF with AWS Open Data CMIP6 S3 Zarr (`s3://cmip6-pds/`) fallback whenever an ESGF node returns HTTP 503 or times out.
+
 **HUMAN-IN-THE-LOOP (MANDATORY):**
 - Before performing any **complex data acquisition** (downloading large files, running long analysis) or if the request is ambiguous:
   1. **STOP** execution.

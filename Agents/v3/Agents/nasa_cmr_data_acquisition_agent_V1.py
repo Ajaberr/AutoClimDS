@@ -3750,13 +3750,23 @@ class ExecutePythonCodeTool(BaseTool):
             except ImportError:
                 pass
 
+            try:
+                from chunked_ingestion import decompose_year_range, run_yearly_pipeline, open_dataset_chunked
+                exec_globals['decompose_year_range'] = decompose_year_range
+                exec_globals['run_yearly_pipeline'] = run_yearly_pipeline
+                exec_globals['open_dataset_chunked'] = open_dataset_chunked
+            except ImportError:
+                pass
+
             # Execute the code with bounded socket timeout to prevent OPeNDAP/HTTP hangs
+            import gc
             _prev_sock_timeout = socket.getdefaulttimeout()
             socket.setdefaulttimeout(30.0)
             try:
                 exec(python_code, exec_globals)
             finally:
                 socket.setdefaulttimeout(_prev_sock_timeout)
+                gc.collect()
 
             # Restore stdout and get captured output
             sys.stdout = old_stdout
