@@ -238,17 +238,31 @@ def _make_unit_entry(
     a3_conclusions: List[Dict[str, Any]],
     forbidden: List[str],
     scrub_methods: bool = False,
+    scrub_from_paper_a1: bool = True,
     workflow_id: Optional[str] = None,
     subquestion_id: Optional[str] = None,
 ) -> Tuple[Dict[str, Any], Dict[str, Any]]:
     clean_q = _sanitize_text(question, forbidden, scrub_methods=scrub_methods)
-    leaks = _detect_leakage(clean_q, paper, check_methods=scrub_methods)
-    if leaks:
-        clean_q = _sanitize_text(clean_q, leaks, scrub_methods=scrub_methods)
+    if scrub_from_paper_a1:
+        leaks = _detect_leakage(clean_q, paper, check_methods=scrub_methods)
+        if leaks:
+            clean_q = _sanitize_text(clean_q, leaks, scrub_methods=scrub_methods)
 
-    if requested_outputs:
+    clean_req_outs: List[Dict[str, Any]] = []
+    for ro in requested_outputs:
+        ro_copy = dict(ro)
+        if ro_copy.get("description"):
+            d_txt = _sanitize_text(str(ro_copy["description"]), forbidden, scrub_methods=scrub_methods)
+            if scrub_from_paper_a1:
+                ro_leaks = _detect_leakage(d_txt, paper, check_methods=scrub_methods)
+                if ro_leaks:
+                    d_txt = _sanitize_text(d_txt, ro_leaks, scrub_methods=scrub_methods)
+            ro_copy["description"] = d_txt
+        clean_req_outs.append(ro_copy)
+
+    if clean_req_outs:
         req_lines = []
-        for idx, ro in enumerate(requested_outputs, 1):
+        for idx, ro in enumerate(clean_req_outs, 1):
             unit_s = f" [{ro['unit']}]" if ro.get("unit") else ""
             req_lines.append(f"({idx}) {ro['description']}{unit_s}")
         full_task_q = f"{clean_q}\n\nReport: {'; '.join(req_lines)}. In A3.report, give each answer under its number."
@@ -264,7 +278,7 @@ def _make_unit_entry(
         "method_type": paper["method_type"],
         "task": {
             "question": clean_q,
-            "requested_outputs": requested_outputs,
+            "requested_outputs": clean_req_outs,
         },
         "A1": a1_subset or list(paper["A1"]),
         "A2": {
@@ -523,34 +537,51 @@ def _raw_data_to_a1(rd: Dict[str, Any], *, importance: str = "core") -> Dict[str
 
 
 def _ledger_forbidden_terms(ledger: Dict[str, Any]) -> List[str]:
-    """Collect real dataset names, authors/DOIs/URLs, and product tokens to scrub from questions."""
-    terms: List[str] = list(_KNOWN_DATASET_TOKENS)
+    """Collect ONLY dataset product names & dataset URLs/DOIs to scrub from task prompts (never author citations or methods)."""
+    dataset_only_tokens = {
+        "nClimGrid",
+        "nClimDiv",
+        "Dryad",
+        "THREDDS",
+        "Climate at a Glance",
+        "ERA5",
+        "OISST",
+        "CMIP6",
+        "MERRA-2",
+        "GHCN-Daily",
+        "GHCN",
+        "USHCN",
+        "GISTEMP",
+        "HadISST",
+        "ERSST",
+        "GRACE",
+        "IBTrACS",
+    }
+    terms: List[str] = list(dataset_only_tokens)
     paper = ledger.get("paper") or {}
-    for k in ("doi", "title", "code", "data"):
+    for k in ("doi", "code", "data"):
         if paper.get(k):
             terms.append(str(paper[k]))
-    for auth in paper.get("authors") or []:
-        parts = str(auth).strip().split()
-        if parts:
-            terms.append(str(auth).strip())
-            if len(parts[-1]) >= 4:
-                terms.append(parts[-1])
 
     for rd in (ledger.get("shared") or {}).get("raw_data") or []:
         prod = str(rd.get("product") or "").strip()
-        if prod:
-            terms.append(prod)
-            short = re.split(r"\s*[(\[,;]", prod, maxsplit=1)[0].strip()
-            if len(short) >= 4:
-                terms.append(short)
-        if rd.get("provider"):
-            terms.append(str(rd["provider"]).strip())
-        for tok in re.findall(r"\b(?:Wolter|Allured|Lukas)\b", prod):
-            terms.append(tok)
+        if not prod:
+            continue
+        # Skip author-cited division references like "Wolter and Allured (2007) ..." so citations remain intact
+        if re.search(r"\b(?:19|20)\d{2}\)", prod) and not any(t.lower() in prod.lower() for t in dataset_only_tokens):
+            continue
+        terms.append(prod)
+        # Also catch shorter phrase without parenthetical/version notes, unless generic
+        short = re.split(r"\s*[(\[,;]", prod, maxsplit=1)[0].strip()
+        # Strip leading "Official NOAA " when extracting dataset identifier so "official climate divisions" stays readable
+        short_clean = re.sub(r"^(?:Official\s+)?(?:NOAA\s+)?", "", short, flags=re.I).strip()
+        for candidate in (short, short_clean):
+            if len(candidate) >= 5 and "/" not in candidate and not re.search(r"climate divisions$", candidate, re.I):
+                terms.append(candidate)
+        if "official noaa climate divisions" in prod.lower():
+            terms.extend(["official NOAA climate divisions", "official NOAA divisions"])
 
-    # Known citation authors inside descriptions/subquestions (do not replace structural division counts)
-    terms.extend(["Wolter & Allured (2007)", "Wolter and Allured (2007)", "Wolter & Allured", "Lukas et al. (2014)", "et al."])
-    return sorted({t.strip() for t in terms if len(t.strip()) >= 3}, key=len, reverse=True)
+    return sorted({t.strip() for t in terms if len(t.strip()) >= 4}, key=len, reverse=True)
 
 
 def _normalize_res_type(val_type: Optional[str], value: Any) -> str:
@@ -570,7 +601,6 @@ def _scrub_numeric_answer_tokens(text: str, stmt_values: List[Dict[str, Any]]) -
         if not raw or len(raw) < 2:
             continue
         out = re.sub(re.escape(raw), "[target metric]", out, flags=re.IGNORECASE)
-    # Also mask residual standalone numbers/deltas (e.g. +5 to +7°F, +1.2°F, ~140) while preserving 4-digit years
     out = re.sub(
         r"(?<![A-Za-z0-9/])[+~-]?\d+(?:\.\d+)?(?:\s*[–-]\s*[+~-]?\d+(?:\.\d+)?)?\s*(?:°[FC]|percent|%)(?![A-Za-z0-9])",
         "[value]",
@@ -580,6 +610,88 @@ def _scrub_numeric_answer_tokens(text: str, stmt_values: List[Dict[str, Any]]) -
     return re.sub(r"\s{2,}", " ", out).strip()
 
 
+_ENTITY_PHRASE_RE = re.compile(
+    r"\b(?:"
+    r"(?:two|three|five|eight|eleven|\d+)-cluster(?:\s+solution|\s+partition)?"
+    r"|(?:east|west)\s+of\s+the\s+Continental\s+Divide"
+    r"|Continental\s+Divide"
+    r"|western\s+Colorado|eastern\s+Colorado|northern\s+Colorado|southern\s+Colorado|central\s+Colorado"
+    r"|rolling\s+3-month(?:\s+periods|\s+averages|\s+data)?"
+    r"|record\s+length|full[- ]record"
+    r"|(?:18|19|20)\d{2}[–-](?:19|20)\d{2}(?:\s+average)?"
+    r"|(?:spring|MAM)\s+20\d{2}"
+    r"|(?:[A-Z][a-z]+(?:\s+(?:and|&|of|et)\s+[A-Z][a-z]+|\s+[A-Z][a-z]+|\s+al\.)*(?:\s*\(\d{4}\))?)"
+    r")\b"
+)
+
+_LEADING_CONDITION_RE = re.compile(
+    r"^(?:With|During|In|Under|Over|Since|Using)\s+([A-Za-z0-9\s\-–]{3,35})(?:,|\s+(?:is|are|was|were|intensified|decreased|increased|varies|vary|shows|show|expands|corresponds|resemble)\b)",
+    re.IGNORECASE,
+)
+
+
+def _derive_pattern_focus(c_text: str, vals: List[Dict[str, Any]], subq_txt: str) -> str:
+    """
+    Extract what empirical pattern/direction/comparison should be investigated from `c.text`
+    without leaking the qualitative answer or value itself.
+    """
+    ans_vals = [str(v.get("value") or "").strip().lower() for v in vals if v.get("value") is not None]
+    text = str(c_text or "").strip()
+
+    cond = ""
+    m_cond = _LEADING_CONDITION_RE.match(text)
+    if m_cond:
+        cand = m_cond.group(1).strip()
+        if (
+            cand.lower() not in ("the full record",)
+            and not re.search(r"\b(?:is|are|was|were|not|almost|more|less)\b", cand, re.I)
+            and not any(av and av in cand.lower() for av in ans_vals)
+        ):
+            cond = cand
+
+    # Collect neutral proper entities, regions, periods, and study features mentioned in text
+    stopwords = {"The", "In", "Over", "With", "During", "Since", "Overall", "These", "However", "Although", "Colorado", "The Wolter and Allured"}
+    entities: List[str] = []
+    for m in _ENTITY_PHRASE_RE.finditer(text):
+        ent = m.group(0).strip()
+        if ent.startswith("The "):
+            ent = ent[4:].strip()
+        if ent in stopwords or len(ent) < 4:
+            continue
+        if any(av and av in ent.lower() and len(av) > 6 for av in ans_vals):
+            continue
+        if ent not in entities:
+            entities.append(ent)
+
+    val_types = sorted({str(v.get("type") or "pattern").lower() for v in vals if isinstance(v, dict)})
+    kind = val_types[0] if val_types else "pattern"
+
+    cues: List[str] = []
+    low = text.lower()
+    for cue_pat, label in (
+        (r"correspond|resemble", "spatial correspondence / alignment"),
+        (r"insensitive|sensitive|vary|robust|differ", "sensitivity across choices / sub-regions"),
+        (r"station|continuous|unavailable", "station continuity and data limitations"),
+        (r"trend|warming|cooling|steeper", "direction and change in trend across periods"),
+        (r"drought|precipitation", "spatial precipitation / drought contrast"),
+        (r"distinction|extreme|monitoring", "spatial distinctions for climate monitoring"),
+        (r"split|partition|cluster", "spatial partition and regional boundaries"),
+    ):
+        if re.search(cue_pat, low) and label not in cues:
+            cues.append(label)
+
+    ent_str = ", ".join(entities[:6])
+    cue_str = "; ".join(cues[:2]) or f"{kind} behavior"
+    parts = [f"determine {cue_str}"]
+    if cond and cond.lower() not in ent_str.lower():
+        parts.append(f"under {cond}")
+    if ent_str:
+        parts.append(f"involving {ent_str}")
+    elif subq_txt:
+        parts.append(f"within \"{subq_txt}\"")
+    return " ".join(parts)
+
+
 def _statement_target_phrase(c: Dict[str, Any], task_name: str, subq_txt: str, vals: List[Dict[str, Any]]) -> str:
     """Build a specific yet non-leaking target metric description for statement `c`."""
     units = [str(v.get("unit") or "").strip() for v in vals if str(v.get("unit") or "").strip()]
@@ -587,10 +699,7 @@ def _statement_target_phrase(c: Dict[str, Any], task_name: str, subq_txt: str, v
     if units:
         focus_parts.append(f"specifically reporting: {', '.join(dict.fromkeys(units))}")
     else:
-        val_types = sorted({str(v.get("type") or "pattern") for v in vals if isinstance(v, dict)})
-        type_label = "/".join(val_types) if val_types else "pattern"
-        cid = str(c.get("id") or "finding")
-        focus_parts.append(f"reporting {type_label} finding ({cid}) without assuming any prior conclusion")
+        focus_parts.append(_derive_pattern_focus(str(c.get("text") or ""), vals, subq_txt))
     return "; ".join(p for p in focus_parts if p)
 
 
@@ -791,9 +900,9 @@ def build_unit_benchmark_from_ledger(
         }
 
         scope_tasks = [t.get("name") for t in wf_tasks if t.get("type") == "scope_problem"]
-        scope_line = _sanitize_text(scope_tasks[0] if scope_tasks else rq_text, forbidden, scrub_methods=True)
-        rq_clean = _sanitize_text(rq_text, forbidden, scrub_methods=True)
-        subq_clean_list = [_sanitize_text(q.get("text") or "", forbidden, scrub_methods=True) for q in subqs if q.get("text")]
+        scope_line = _sanitize_text(scope_tasks[0] if scope_tasks else rq_text, forbidden, scrub_methods=False)
+        rq_clean = _sanitize_text(rq_text, forbidden, scrub_methods=False)
+        subq_clean_list = [_sanitize_text(q.get("text") or "", forbidden, scrub_methods=False) for q in subqs if q.get("text")]
 
         def _next_uid(tag: str) -> str:
             nonlocal seq
@@ -827,7 +936,8 @@ def build_unit_benchmark_from_ledger(
             a3_results=[],
             a3_conclusions=[],
             forbidden=forbidden,
-            scrub_methods=True,
+            scrub_methods=False,
+            scrub_from_paper_a1=False,
             workflow_id=wf_id,
         )
         all_gold.append(g_data)
@@ -840,7 +950,19 @@ def build_unit_benchmark_from_ledger(
                 sq_raw, sq_topo, sq_methods, sq_pds = _trace_upstream(sq.get("tasks") or [])
                 sq_a1 = [_raw_data_to_a1(raw_by_id[r_id]) for r_id in sq_raw if r_id in raw_by_id] or wf_a1
                 sq_a2 = _tasks_to_a2_decisions(sq_topo, sq_methods, sq_pds, sq_raw or wf_raw_ids)
-                sq_clean = _sanitize_text(sq.get("text") or "", forbidden, scrub_methods=True)
+                sq_raw_text = str(sq.get("text") or "").strip()
+                sq_clean = _sanitize_text(sq_raw_text, forbidden, scrub_methods=False)
+                step_names = [
+                    str(all_tasks_by_id[tid].get("name") or tid)
+                    for tid in sq_topo
+                    if tid in all_tasks_by_id and all_tasks_by_id[tid].get("type") not in ("scope_problem", "find_data", "interpret_results")
+                ]
+                method_names = [methods_by_id[mid]["what"] for mid in sq_methods if mid in methods_by_id]
+                sq_a2_summary = f"Sub-question {sq_id} ({sq_raw_text}): "
+                if step_names:
+                    sq_a2_summary += "Workflow steps: " + "; ".join(step_names) + "."
+                if method_names:
+                    sq_a2_summary += " Methods: " + "; ".join(method_names) + "."
                 q_meth = (
                     f"Study context ({scope_line}): To address the sub-question \"{sq_clean}\", "
                     f"specify the data-processing steps, derived intermediate variables, alignment/aggregation rules, "
@@ -854,11 +976,12 @@ def build_unit_benchmark_from_ledger(
                     requested_outputs=[],
                     a1_subset=sq_a1,
                     a2_decisions=sq_a2,
-                    a2_summary=_sanitize_text(plan.get("summary") or f"Methodology for {sq_id}", forbidden),
+                    a2_summary=sq_a2_summary.strip(),
                     a3_results=[],
                     a3_conclusions=[],
                     forbidden=forbidden,
-                    scrub_methods=True,
+                    scrub_methods=False,
+                    scrub_from_paper_a1=False,
                     workflow_id=wf_id,
                     subquestion_id=sq_id,
                 )
@@ -882,7 +1005,8 @@ def build_unit_benchmark_from_ledger(
                 a3_results=[],
                 a3_conclusions=[],
                 forbidden=forbidden,
-                scrub_methods=True,
+                scrub_methods=False,
+                scrub_from_paper_a1=False,
                 workflow_id=wf_id,
             )
             all_gold.append(g_m)
@@ -929,16 +1053,16 @@ def build_unit_benchmark_from_ledger(
 
             linked_sq_id = task_to_subq.get(prod_tid)
             linked_sq_txt = next(
-                (_sanitize_text(sq.get("text") or "", forbidden, scrub_methods=True) for sq in subqs if str(sq.get("id")) == linked_sq_id),
+                (_sanitize_text(sq.get("text") or "", forbidden, scrub_methods=False) for sq in subqs if str(sq.get("id")) == linked_sq_id),
                 rq_clean,
             )
             prod_task_name = _sanitize_text(
                 str((all_tasks_by_id.get(prod_tid) or {}).get("name") or ""),
                 forbidden,
-                scrub_methods=True,
+                scrub_methods=False,
             )
             out_desc = _statement_target_phrase(c, prod_task_name, linked_sq_txt, vals)
-            out_desc = _sanitize_text(out_desc, forbidden, scrub_methods=True)
+            out_desc = _sanitize_text(out_desc, forbidden, scrub_methods=False)
             req_outs: List[Dict[str, Any]] = []
             if len(vals) > 1:
                 for vi, vv in enumerate(vals, 1):
@@ -974,7 +1098,8 @@ def build_unit_benchmark_from_ledger(
                 a3_results=[res_entry],
                 a3_conclusions=[],
                 forbidden=forbidden,
-                scrub_methods=True,
+                scrub_methods=False,
+                scrub_from_paper_a1=False,
                 workflow_id=wf_id,
                 subquestion_id=linked_sq_id,
             )
@@ -1008,7 +1133,8 @@ def build_unit_benchmark_from_ledger(
             a3_results=wf_a3_results_all,
             a3_conclusions=[concl_entry],
             forbidden=forbidden,
-            scrub_methods=True,
+            scrub_methods=False,
+            scrub_from_paper_a1=False,
             workflow_id=wf_id,
         )
         all_gold.append(g_syn)
@@ -1091,10 +1217,7 @@ def build_benchmark_suite(
                     raw_obj, source_path=Path(lp), item_id_override=item_id_override
                 )
                 ledger_diagnostics.append(diag)
-                paper_leak_ref = {
-                    "A1": g_items[0]["A1"] if g_items else [],
-                    "source": g_items[0]["source"] if g_items else {},
-                }
+                ledger_forb = _ledger_forbidden_terms(raw_obj)
                 for g, t in zip(g_items, t_items):
                     if refine_with_llm:
                         try:
@@ -1106,9 +1229,9 @@ def build_benchmark_suite(
                         raise ValueError(f"Generated ledger unit item {g['item_id']} failed schema: {errs}")
                     leaks = _detect_leakage(
                         t["question"],
-                        paper_leak_ref,
-                        extra_terms=_KNOWN_DATASET_TOKENS,
-                        check_methods=True,
+                        {"A1": [], "source": {"doi": (raw_obj.get("paper") or {}).get("doi")}},
+                        extra_terms=ledger_forb,
+                        check_methods=False,
                     )
                     if leaks:
                         leakage_failures.append(f"{t['item_id']}: {leaks}")

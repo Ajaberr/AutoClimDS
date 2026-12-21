@@ -362,9 +362,16 @@ class TestRoutineChecks(unittest.TestCase):
             self.assertIn("w2->t1", res["ledger_diagnostics"][0]["cross_workflow_dependencies"])
 
             # Verify full A1/A2/A3 mapping & real vs processed data separation directly
-            gold_items, _, _ = bba.build_unit_benchmark_from_ledger(sample_ledger, source_path=ledger_file)
+            gold_items, task_items, _ = bba.build_unit_benchmark_from_ledger(sample_ledger, source_path=ledger_file)
             for g in gold_items:
                 self.assertEqual([d["id"] for d in g["A1"]], ["d1"])
+                self.assertNotIn("target dataset", json.dumps({"A1": g["A1"], "A2": g["A2"], "A3": g["A3"]}))
+            # Verify dataset-only scrubbing preserves method/author references in task text
+            q1_task = [t for t in task_items if t["item_id"].endswith("-q1")][0]
+            self.assertIn("Ward's clustering", q1_task["question"])
+            # Verify distinct methodology summaries across subquestions
+            meth_summaries = [g["A2"]["summary"] for g in gold_items if g["workflow_stage"] == "methodology"]
+            self.assertEqual(len(meth_summaries), len(set(meth_summaries)))
             w2_res = [g for g in gold_items if g["item_id"].endswith("-c2")][0]
             self.assertIn("pd1", w2_res["A2"]["decisions"][0]["parameters"]["processed_data_lineage"])
             self.assertEqual(w2_res["A3"]["results"][0]["key"], "c2")
