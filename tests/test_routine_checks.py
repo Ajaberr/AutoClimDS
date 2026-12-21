@@ -255,6 +255,157 @@ class TestRoutineChecks(unittest.TestCase):
             self.assertTrue(sub_path.exists())
             self.assertTrue(score_path.exists())
 
+    def test_build_benchmark_workflow_ledger_dag_and_blind_submit(self):
+        import build_benchmark_agent as bba
+        import benchmark_runner
+
+        sample_ledger = {
+            "paper": {
+                "doi": "10.1000/test.2025",
+                "title": "Synthetic Basin Divisions Study",
+                "year": 2025,
+                "authors": ["Test Author"],
+                "code": "https://example.org/code",
+                "data": "https://example.org/data",
+            },
+            "shared": {
+                "raw_data": [
+                    {
+                        "id": "d1",
+                        "product": "nClimGrid gridded temperature dataset",
+                        "provider": "NOAA NCEI",
+                        "variables": ["temperature"],
+                        "resolution": "4 km; monthly",
+                        "period": "1950-2022",
+                        "region": "Colorado",
+                        "access": "https://www.ncei.noaa.gov/thredds/nclimgrid",
+                        "evidence": [{"loc": "Sec 2", "quote": "Monthly temperature grid"}],
+                    }
+                ],
+                "methods": [
+                    {"id": "m1", "what": "Ward's clustering", "stage": "intrinsic_structure", "purpose": "cluster grid", "used_by": ["t1"]},
+                    {"id": "m2", "what": "Theil-Sen slope", "stage": "predictive_inferential_analysis", "purpose": "trend", "used_by": ["t3"]},
+                ],
+                "tasks": [
+                    {
+                        "id": "t1",
+                        "name": "Compute clusters from nClimGrid",
+                        "type": "data_processing",
+                        "stage": "intrinsic_structure",
+                        "workflows": ["w1", "w2"],
+                        "input": ["d1"],
+                        "methods": ["m1"],
+                        "output": ["pd1"],
+                    }
+                ],
+                "processed_data": [
+                    {"id": "pd1", "description": "Derived 11 cluster mask", "produced_by": "t1"}
+                ],
+            },
+            "workflows": [
+                {
+                    "id": "w1",
+                    "research_question": {"text": "Can Ward's clustering define regions from nClimGrid?", "evidence": []},
+                    "analysis_plan": {
+                        "summary": "Cluster temperature",
+                        "data": ["d1"],
+                        "methods": ["m1"],
+                        "subquestions": [{"id": "q1", "text": "How do Ward's clustering divisions map across Colorado?", "tasks": ["t1", "t2"]}],
+                    },
+                    "tasks": [
+                        {"id": "t2", "name": "Analyze division map", "type": "analysis", "stage": "intrinsic_structure", "input": ["pd1"], "methods": ["m1"], "output": ["c1"]}
+                    ],
+                    "statements": [
+                        {"id": "c1", "text": "Top separation follows mountain divide (+2.4°C).", "values": [{"value": 2.4, "unit": "degC", "type": "numeric"}], "status": "SHOWN", "produced_by": "t2"}
+                    ],
+                    "answer": {"text": "Clustering yields coherent regions."},
+                },
+                {
+                    "id": "w2",
+                    "research_question": {"text": "What trends appear across derived divisions?", "evidence": []},
+                    "analysis_plan": {
+                        "summary": "Estimate trend",
+                        "data": ["d1"],
+                        "methods": ["m2"],
+                        "subquestions": [{"id": "q2", "text": "What is the Theil-Sen trend in degC?", "tasks": ["t3"]}],
+                    },
+                    "tasks": [
+                        {"id": "t3", "name": "Compute divisional trends", "type": "analysis", "stage": "predictive_inferential_analysis", "input": ["pd1"], "methods": ["m2"], "output": ["c2"]}
+                    ],
+                    "statements": [
+                        {"id": "c2", "text": "Northwestern division warmed fastest (+3.1°C).", "values": [{"value": 3.1, "unit": "degC", "type": "numeric"}], "status": "SHOWN", "produced_by": "t3"}
+                    ],
+                    "answer": {"text": "Northwest warmed fastest."},
+                },
+            ],
+        }
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tpath = Path(tmp)
+            ledger_file = tpath / "cqa-999_ledger.json"
+            ledger_file.write_text(json.dumps(sample_ledger), encoding="utf-8")
+            tasks_out = tpath / "blind_tasks.jsonl"
+            gold_out = tpath / "gold_out.jsonl"
+
+            res = bba.build_benchmark_suite(
+                gold_path=None,
+                ledger_paths=[ledger_file],
+                out_gold_path=gold_out,
+                out_tasks_path=tasks_out,
+                tasks_only=True,
+            )
+            self.assertEqual(res["n_papers"], 1)
+            self.assertEqual(res["n_unit_tasks"], 8)
+            self.assertEqual(res["leakage_failures"], [])
+            self.assertTrue(tasks_out.exists())
+            self.assertFalse(gold_out.exists(), "--tasks-only must not write gold JSONL")
+            self.assertIn("w2->t1", res["ledger_diagnostics"][0]["cross_workflow_dependencies"])
+
+            # Verify full A1/A2/A3 mapping & real vs processed data separation directly
+            gold_items, _, _ = bba.build_unit_benchmark_from_ledger(sample_ledger, source_path=ledger_file)
+            for g in gold_items:
+                self.assertEqual([d["id"] for d in g["A1"]], ["d1"])
+            w2_res = [g for g in gold_items if g["item_id"].endswith("-c2")][0]
+            self.assertIn("pd1", w2_res["A2"]["decisions"][0]["parameters"]["processed_data_lineage"])
+            self.assertEqual(w2_res["A3"]["results"][0]["key"], "c2")
+
+            # Verify blind submit-only + external score import with zero local gold file
+            sub_out = tpath / "answers.jsonl"
+            db_path = str(tpath / "blind_ledger.db")
+            rep_md = str(tpath / "rep.md")
+            rep_json = str(tpath / "rep.json")
+            sqlite3.connect(tpath / "kg.db").close()
+
+            sub_res = benchmark_runner.run_benchmark_suite(
+                mode="mock",
+                tasks_file=tasks_out,
+                submit_only=True,
+                run_tag="blind_test",
+                max_items=2,
+                sub_out_path=sub_out,
+                ledger_db_path=db_path,
+                write_ledger=True,
+            )
+            self.assertTrue(sub_res["submit_only"])
+            self.assertEqual(sub_res["n_items"], 2)
+            self.assertTrue(sub_out.exists())
+
+            ext_scores = tpath / "score_answers.json"
+            ext_scores.write_text(json.dumps({
+                "items": [{
+                    "item_id": "cqa-999-w1-u01-data",
+                    "submitted": True,
+                    "A1_data": {"f1": 1.0},
+                    "A2_method": {"score": 1.0},
+                    "A3_answer": {"results_score": None, "conclusions_score": None, "numbers_score": None},
+                    "log_check": {"status": "clean"},
+                }]
+            }), encoding="utf-8")
+            imp = benchmark_runner.import_external_scores(
+                ext_scores, run_tag="blind_ext", ledger_db_path=db_path, report_md_path=rep_md, report_json_path=rep_json
+            )
+            self.assertEqual(imp["n_items"], 1)
+
     def test_guides_present(self):
         dev_guide = REPO_ROOT / "docs" / "DEVELOPER_GUIDE.md"
         user_guide = REPO_ROOT / "docs" / "USER_GUIDE.md"

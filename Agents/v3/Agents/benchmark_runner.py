@@ -307,6 +307,8 @@ def run_benchmark_suite(
     model_id: str = DEFAULT_ACTIVE_MODEL,
     run_tag: str = "climate_bench_baseline",
     suite: str = "paper",
+    tasks_file: Optional[Path] = None,
+    submit_only: bool = False,
     item_filter: Optional[List[str]] = None,
     max_items: Optional[int] = None,
     max_iterations: int = 12,
@@ -318,14 +320,14 @@ def run_benchmark_suite(
     report_json_path: Optional[str] = None,
     write_ledger: bool = True,
 ) -> Dict[str, Any]:
-    """Execute benchmark items through AutoClimDS, score with `score.py`, and log to ledger."""
+    """Execute benchmark items through AutoClimDS. Set `submit_only=True` for blind solver output without local gold/scoring."""
     # Ensure agents load active Bedrock model & autonomous benchmark mode before import
     prev_model = os.environ.get("BEDROCK_MODEL_ID")
     prev_bench_mode = os.environ.get("AUTOCLIMDS_BENCHMARK_MODE")
     os.environ["BEDROCK_MODEL_ID"] = model_id
     os.environ["AUTOCLIMDS_BENCHMARK_MODE"] = "1"
     if sub_out_path is None:
-        sub_out_path = DEFAULT_SUB_JSONL if write_ledger else None
+        sub_out_path = DEFAULT_SUB_JSONL if (write_ledger or submit_only) else None
     if score_out_path is None:
         score_out_path = DEFAULT_SCORE_JSON if write_ledger else None
 
@@ -335,12 +337,15 @@ def run_benchmark_suite(
     gold_name = "unit_gold.jsonl" if suite_norm == "unit" else "gold.jsonl"
     tasks_name = "unit_tasks.jsonl" if suite_norm == "unit" else "tasks.jsonl"
 
-    gold_items = load_shared_items(DEFAULT_BENCHMARK_DIR / gold_name, expected_kind="benchmark_gold")
-    gold_map = {g["item_id"]: g for g in gold_items}
+    gold_map: Dict[str, Dict[str, Any]] = {}
+    if not submit_only:
+        gold_items = load_shared_items(DEFAULT_BENCHMARK_DIR / gold_name, expected_kind="benchmark_gold")
+        gold_map = {g["item_id"]: g for g in gold_items}
 
+    resolved_tasks_path = Path(tasks_file) if tasks_file else (DEFAULT_BENCHMARK_DIR / tasks_name)
     tasks = [
         json.loads(ln)
-        for ln in (DEFAULT_BENCHMARK_DIR / tasks_name).read_text(encoding="utf-8").splitlines()
+        for ln in resolved_tasks_path.read_text(encoding="utf-8").splitlines()
         if ln.strip()
     ]
     if item_filter:
@@ -463,6 +468,62 @@ def run_benchmark_suite(
             "\n".join(json.dumps(s, ensure_ascii=False) for s in submissions) + "\n",
             encoding="utf-8",
         )
+
+    if submit_only:
+        blind_items: List[Dict[str, Any]] = []
+        for s in submissions:
+            iid = s["item_id"]
+            tel = run_telemetry[iid]
+            if write_ledger:
+                src, val_items, l_chk, l_ok = query_ledger.infer_source_and_validation(
+                    tel["question"], tel["raw_output"], tool_events=tel["tool_events"]
+                )
+                query_ledger.log_query_entry(
+                    query=f"[climate_bench: {iid}] {tel['question'][:400]}",
+                    response=tel["raw_output"],
+                    initiator="system test",
+                    source=src,
+                    validation_items_shown=val_items,
+                    evaluation="pending_review" if tel["success"] else "fail",
+                    evaluation_notes=f"Blind submission emitted ({len(s.get('A1', []))} A1 datasets); awaiting climate_bench grading.",
+                    response_time_sec=tel["elapsed_sec"],
+                    success=tel["success"],
+                    error_message=tel["error_message"],
+                    links_checked=l_chk,
+                    links_reachable=l_ok,
+                    input_tokens=tel["input_tokens"],
+                    output_tokens=tel["output_tokens"],
+                    model_id=tel["model_id"],
+                    run_tag=run_tag,
+                    session_id=f"bench-{run_tag}",
+                    user_email="benchmark@autoclimds.local",
+                    metadata={"benchmark_item_id": iid, "submit_only": True},
+                    db_path=ledger_db_path,
+                )
+            blind_items.append({
+                "item_id": iid,
+                "submitted": True,
+                "success": tel["success"],
+                "response_time_sec": tel["elapsed_sec"],
+                "A1_count": len(s.get("A1", [])),
+            })
+        if prev_model is None:
+            os.environ.pop("BEDROCK_MODEL_ID", None)
+        else:
+            os.environ["BEDROCK_MODEL_ID"] = prev_model
+        if prev_bench_mode is None:
+            os.environ.pop("AUTOCLIMDS_BENCHMARK_MODE", None)
+        else:
+            os.environ["AUTOCLIMDS_BENCHMARK_MODE"] = prev_bench_mode
+        return {
+            "run_tag": run_tag,
+            "mode": mode,
+            "model_id": model_id,
+            "submit_only": True,
+            "sub_out_path": str(sub_out_path) if sub_out_path else None,
+            "n_items": len(blind_items),
+            "items": blind_items,
+        }
 
     # Score using Ray's exact score.py logic (+ BedrockJudge when --judge bedrock)
     score_mod = _load_score_module()
@@ -742,6 +803,69 @@ def rescore_saved_run(
     return summary_payload
 
 
+def import_external_scores(
+    score_json_path: Path,
+    *,
+    run_tag: str = "climate_bench_external",
+    ledger_db_path: Optional[str] = None,
+    report_md_path: Optional[str] = None,
+    report_json_path: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Import externally computed `climate_bench` score JSON into AutoClimDS `query_ledger.db` without local gold."""
+    payload = json.loads(Path(score_json_path).read_text(encoding="utf-8"))
+    items = payload.get("items") if isinstance(payload, dict) else (payload if isinstance(payload, list) else [])
+    imported = 0
+    scored_items: List[Dict[str, Any]] = []
+    for rec in items:
+        iid = rec.get("item_id")
+        if not iid:
+            continue
+        ok = bool(rec.get("success", rec.get("submitted", True)))
+        comb = rec.get("combined_quality_score")
+        if comb is None:
+            comb = compute_combined_quality_score(rec, ok)
+        a1_f1 = (rec.get("A1_data") or {}).get("f1")
+        a2_sc = (rec.get("A2_method") or {}).get("score")
+        a3 = rec.get("A3_answer") or {}
+        log_st = (rec.get("log_check") or {}).get("status", "")
+        eval_label = "fail" if (not ok or rec.get("zeroed")) else ("pass" if comb >= 0.5 else "partial")
+        query_ledger.log_query_entry(
+            query=f"[climate_bench_external: {iid}] Imported external score",
+            response="",
+            initiator="system test",
+            source="General",
+            validation_items_shown=[f"benchmark_log:{log_st}"] if log_st else [],
+            evaluation=eval_label,
+            evaluation_notes=(
+                f"A1_F1={a1_f1} | A2={a2_sc} | A3_res={a3.get('results_score')} | "
+                f"A3_concl={a3.get('conclusions_score')} | A3_num={a3.get('numbers_score')} | Combined={comb}"
+            ),
+            response_time_sec=float(rec.get("response_time_sec") or 0.0),
+            success=ok,
+            run_tag=run_tag,
+            a1_f1=a1_f1,
+            a2_score=a2_sc,
+            a3_results_score=a3.get("results_score"),
+            a3_conclusions_score=a3.get("conclusions_score"),
+            a3_numbers_score=a3.get("numbers_score"),
+            combined_quality_score=comb,
+            log_check_status=log_st,
+            session_id=f"bench-{run_tag}",
+            user_email="benchmark@autoclimds.local",
+            metadata={"benchmark_item_id": iid, "external_import": True},
+            db_path=ledger_db_path,
+        )
+        imported += 1
+        scored_items.append({**rec, "combined_quality_score": comb})
+
+    metrics_report.write_report(
+        output_md=report_md_path or metrics_report.DEFAULT_REPORT_MD,
+        output_json=report_json_path or metrics_report.DEFAULT_REPORT_JSON,
+        ledger_db_path=ledger_db_path,
+    )
+    return {"run_tag": run_tag, "n_items": imported, "items": scored_items}
+
+
 def _cli():
     parser = argparse.ArgumentParser(description="Run Climate Benchmark suite through AutoClimDS & score with climate_bench")
     parser.add_argument("--mode", choices=["orchestrator", "mock"], default="orchestrator")
@@ -749,6 +873,9 @@ def _cli():
     parser.add_argument("--model-id", default=DEFAULT_ACTIVE_MODEL)
     parser.add_argument("--run-tag", default="climate_bench_baseline")
     parser.add_argument("--suite", choices=["paper", "unit"], default="paper")
+    parser.add_argument("--tasks-file", default=None, help="Optional blind tasks JSONL path (use with --submit-only)")
+    parser.add_argument("--submit-only", action="store_true", help="Emit answers.jsonl without local gold or scoring")
+    parser.add_argument("--import-scores", default=None, help="Import externally scored climate_bench JSON into ledger")
     parser.add_argument("--items", nargs="*", help="Subset of item_ids (e.g., cqa-001 cqa-006)")
     parser.add_argument("--max-items", type=int, help="Cap number of items")
     parser.add_argument("--max-iterations", type=int, default=12)
@@ -759,6 +886,15 @@ def _cli():
     parser.add_argument("--no-ledger", action="store_true")
     parser.add_argument("--rescore-run", help="Re-parse & re-score verbatim saved ledger responses for a run_tag")
     args = parser.parse_args()
+
+    if args.import_scores:
+        out = import_external_scores(
+            Path(args.import_scores),
+            run_tag=args.run_tag,
+            ledger_db_path=args.ledger_db,
+        )
+        print(f"Imported {out['n_items']} external benchmark scores into ledger (run_tag={out['run_tag']}).")
+        return
 
     if args.rescore_run:
         out = rescore_saved_run(
@@ -775,6 +911,8 @@ def _cli():
         model_id=args.model_id,
         run_tag=args.run_tag,
         suite=args.suite,
+        tasks_file=Path(args.tasks_file) if args.tasks_file else None,
+        submit_only=args.submit_only,
         item_filter=args.items,
         max_items=args.max_items,
         max_iterations=args.max_iterations,
@@ -784,6 +922,9 @@ def _cli():
         score_out_path=Path(args.score_out) if args.score_out else None,
         write_ledger=not args.no_ledger,
         )
+    if out.get("submit_only"):
+        print(f"Submitted {out['n_items']} blind items -> {out['sub_out_path']}")
+        return
     for rec in out["items"]:
         a3 = rec["A3_answer"]
         print(

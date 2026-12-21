@@ -570,13 +570,18 @@ python Agents/v3/Agents/metrics_report.py --compare-by run_tag --compare-a claud
   python Agents/v3/Agents/evaluation_agent.py --commit HEAD --run-tag v3_eval
   python Agents/v3/Agents/evaluation_agent.py --commit HEAD --include-benchmark --benchmark-judge bedrock
   ```
-- **Run Ray's 10-query Climate Benchmark or Ayon's decomposed task-level Unit Benchmark Suite (`A1/A2/A3` + `combined_quality_score`):**
+- **Run Ray's 10-query Climate Benchmark, Workflow-Ledger Decomposer, or Blind Solver Flow (`A1/A2/A3` + `combined_quality_score`):**
   ```bash
-  python Agents/v3/Agents/build_benchmark_agent.py
+  # Decompose Ray's workflow-DAG ledger JSON (`*_ledger.json`) into blind tasks (or gold + tasks):
+  python Agents/v3/Agents/build_benchmark_agent.py --ledger path/to/cqa-007_ledger.json --tasks-only --out-tasks tests/benchmark/cqa007_tasks.jsonl
+  # Run AutoClimDS blindly against tasks-only JSONL (no gold required) & import external grades later:
+  python Agents/v3/Agents/benchmark_runner.py --tasks-file path/to/unit_tasks.jsonl --submit-only --sub-out answers.jsonl
+  python Agents/v3/Agents/benchmark_runner.py --import-scores path/to/score_answers.json --run-tag climate_bench_external
+  # Legacy/unified suite run:
   python Agents/v3/Agents/benchmark_runner.py --suite paper --mode orchestrator --judge bedrock --run-tag climate_bench_baseline
   python Agents/v3/Agents/benchmark_runner.py --suite unit --mode orchestrator --judge bedrock --run-tag climate_bench_unit
   ```
-  - `build_benchmark_agent.py` decomposes `tests/benchmark/gold.jsonl` into 125 chronological workflow Q&A tasks (`tests/benchmark/unit_tasks.jsonl` & `tests/benchmark/unit_gold.jsonl`) across `data_retrieval`, `methodology`, `computation_result`, and `synthesis_conclusion` with anti-leakage sanitization.
+  - `build_benchmark_agent.py` supports both Ray's workflow-DAG `*_ledger.json` schema (`paper` / `shared.raw_data` -> `A1`, `shared.methods` + `tasks` + `processed_data` -> `A2`, `statements` `produced_by` + `answer` -> `A3`, with `scope_problem` + `analysis_plan.subquestions` framing scope) and legacy `gold.jsonl` across `data_retrieval`, `methodology`, `computation_result`, and `synthesis_conclusion` with dataset/method/value anti-leakage sanitization.
 - **Multi-Year Memory Guard & Single-Year Sub-Query Decomposition (`Agents/v3/Agents/chunked_ingestion.py`):**
   - `decompose_year_range`, `open_dataset_chunked` (NetCDF/GRIB/OPeNDAP/S3-Zarr lazy subsetting), and `run_yearly_pipeline` (sequential 1-year sub-queries, CSV checkpoints, `gc.collect()`, and virtual memory guard) are wired into `simulation_data_acquisition_agent.py`, `nasa_cmr_data_acquisition_agent_V1.py`, and the orchestrator system prompt.
   *(Note: Amazon Bedrock marked `us.anthropic.claude-sonnet-4-5-20250929-v1:0` Legacy in `us-east-2`; `benchmark_runner.py` and `climate_research_orchestrator_new_V1.py` support active `us.anthropic.claude-haiku-4-5-20251001-v1:0` and `us.anthropic.claude-sonnet-5` / `us.anthropic.claude-opus-4-7` without deprecated `temperature` errors.)*
