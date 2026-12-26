@@ -1,0 +1,4 @@
+Timestamp,Session_ID,Email,Model,Input_Tokens,Output_Tokens,Total_Tokens,Cost_Est_USD,Cumulative_Input,Cumulative_Output,Cumulative_Total,Cumulative_Cost
+2026-01-30 09:47:33,ea0966ee-ddf2-4b20-9554-762db8e1921b,ar4982@columbia.edu,us.anthropic.claude-sonnet-4-20250514-v1:0,1599,186,1785,0.007587,1599,186,1785,0.007587
+2026-01-30 09:47:36,ea0966ee-ddf2-4b20-9554-762db8e1921b,ar4982@columbia.edu,us.anthropic.claude-sonnet-4-20250514-v1:0,1961,180,2141,0.008583,3560,366,3926,0.016170
+2026-01-30 09:47:41,ea0966ee-ddf2-4b20-9554-762db8e1921b,ar4982@columbia.edu,us.anthropic.claude-sonnet-4-20250514-v1:0,2317,235,2552,0.010476,5877,601,6478,0.026646
