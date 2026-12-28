@@ -588,6 +588,7 @@ python Agents/v3/Agents/metrics_report.py --compare-by run_tag --compare-a claud
 - **Automated Schedule & Commit CI:** [`.github/workflows/eval_and_metrics.yml`](../.github/workflows/eval_and_metrics.yml) runs on every `push`/`pull_request` and daily at `06:00 UTC`.
 
 ### 10.4 AWS ECS / Docker Deployment Notes
+- **New-Account Rebuild Kit (Phase 3):** Use [`infra/cloudformation/autoclimds-stack.yaml`](../infra/cloudformation/autoclimds-stack.yaml), [`infra/scripts/export_and_backup.py`](../infra/scripts/export_and_backup.py), and [`docs/AWS_MIGRATION_GUIDE.md`](AWS_MIGRATION_GUIDE.md) to stand up a clean tagged sandbox in another AWS account and safely back up/retire old resources.
 - **Containerized build bundles Agents + simulation helpers:** `Agents/v3/Dockerfile` copies `Agents/`, `CMIP6Data/`, and `ERA5Data/`, bundling `app_new_streamlitv2.py`, `chunked_ingestion.py`, `era5_compact_catalog.json`, `cmip6_compact_catalog.json`, `query_ledger.py`, `metrics_report.py`, `evaluation_agent.py`, `build_benchmark_agent.py`, and `load_new_datasets_to_sqlite.py` with `psutil` + `zarr` + `s3fs` in `requirements.txt`.
 - **Redeploy ECS to pick up UI/ledger changes:** Rebuild the image from `Agents/v3/`, push to ECR (`682033467946.dkr.ecr.us-east-2.amazonaws.com/autoclimds`), and force a new deployment on `AutoClimDS-Cluster` / `AutoClimDS-Task`.
 - **Container persistence & report path fallback:**

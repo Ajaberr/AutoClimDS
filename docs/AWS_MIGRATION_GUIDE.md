@@ -1,0 +1,103 @@
+# AutoClimDS AWS Migration & New-Account Rebuild Guide
+
+> **Goal:** Rebuild **AutoClimDS (`v3`)** cleanly inside a new target AWS account (`us-east-2` Ohio) using [`infra/cloudformation/autoclimds-stack.yaml`](../infra/cloudformation/autoclimds-stack.yaml), verify the Knowledge Graph on demand, and decommission old AutoClimDS compute without touching **Canvas’s climate-resilient app**.  
+> **Companion Docs:** [`docs/DEVELOPER_GUIDE.md`](DEVELOPER_GUIDE.md) | [`docs/USER_GUIDE.md`](USER_GUIDE.md)
+
+---
+
+## 1. Current Migration Status Checklist
+- **Library Neptune (`columbia-library-neptune`, `us-east-1`):** `DONE` — Manual snapshot **`cliosnapshot`** saved (`Available`), both `db.r8g.xlarge` instances & cluster deleted on Dec 27, 2026.
+- **AutoClimDS Source Data (`s3://autoclimds-simulation-kg/`):** Back up off AWS before retiring the old account (`infra/scripts/export_and_backup.py`).
+- **AutoClimDS Neptune Analytics (`g-i89ayfy7d2`, `us-east-2`):** Keep active only until Ray confirms no live `A1` benchmark runs depend on it and the new-account graph import passes validation.
+- **Canvas Climate-Resilient App:** **Do not modify or delete.**
+
+---
+
+## 2. Step 1 — Back Up Old-Account Assets Outside AWS
+```bash
+# Downloads neptune_csvs/ (~3 GB) + upstream metadata JSONs with SHA-256 manifest
+python infra/scripts/export_and_backup.py \
+  --bucket autoclimds-simulation-kg \
+  --out-dir ./autoclimds_s3_backup_2026-12 \
+  --no-sign-request
+```
+*(Optional, if live writes occurred in `g-i89ayfy7d2` after the last CSV upload: run `--snapshot-graph-id g-i89ayfy7d2 --snapshot-name autoclimds-final-2026-12` and/or `--export-graph-id`.)*
+
+Also copy `query_ledger.db`, `user_config.json`, and `sessions/` from the old EFS mount (`/mnt/efs/data`) if preserving historical portal sessions/logs.
+
+---
+
+## 3. Step 2 — Deploy the CloudFormation Stack in the New AWS Account
+Deploy [`infra/cloudformation/autoclimds-stack.yaml`](../infra/cloudformation/autoclimds-stack.yaml) in **`us-east-2`** (CLI or AWS Console → CloudFormation → Create stack):
+
+```bash
+aws cloudformation deploy \
+  --region us-east-2 \
+  --stack-name autoclimds-v3 \
+  --template-file infra/cloudformation/autoclimds-stack.yaml \
+  --capabilities CAPABILITY_IAM \
+  --parameter-overrides \
+    ProjectName=AutoClimDS \
+    EnvironmentName=classroom \
+    VpcId=<TARGET_VPC_ID> \
+    PublicSubnetIds=<SUBNET_1>,<SUBNET_2> \
+    PrivateOrEfsSubnetIds=<SUBNET_1>,<SUBNET_2> \
+    DataBucketName=<UNIQUE_NEW_S3_BUCKET> \
+    TaskCpu=1024 \
+    TaskMemory=4096 \
+    DesiredCount=1 \
+    BedrockModelId=us.anthropic.claude-haiku-4-5-20251001-v1:0 \
+    AdminPassword=<STRONG_ADMIN_PASSWORD> \
+    MonthlyBudgetLimitUsd=100 \
+    BudgetAlertEmail=<TEAM_EMAIL>
+```
+Save the stack **Outputs**: `AlbUrl`, `EcrRepositoryUri`, `DataBucketName`, `EfsFileSystemId`, `EcsClusterName`, `EcsServiceName`, and `NeptuneS3ImportRoleArn`.
+
+> **Cost-Saving Tips:**
+> - Set `DesiredCount=0` between semesters/idle weeks to drop ECS Fargate cost to `$0`.
+> - Use `us.anthropic.claude-haiku-4-5-20251001-v1:0` for classroom pilots and switch to `us.anthropic.claude-sonnet-5` only for research/benchmarks.
+> - Leave `GraphId=""` when running strictly in local SQLite + live-API mode (`$0` Neptune cost).
+
+---
+
+## 4. Step 3 — Upload Data to the New S3 Bucket & Push the Container Image
+```bash
+# 1. Upload backed-up metadata & neptune_csvs/
+aws s3 sync ./autoclimds_s3_backup_2026-12/ s3://<UNIQUE_NEW_S3_BUCKET>/ --exclude "backup_manifest.json"
+
+# 2. Build & push Docker image (from Agents/v3/ — NEVER include .env or secrets.toml)
+aws ecr get-login-password --region us-east-2 | docker login --username AWS --password-stdin <ACCOUNT_ID>.dkr.ecr.us-east-2.amazonaws.com
+docker build --platform linux/amd64 -t <ECR_REPOSITORY_URI>:latest Agents/v3/
+docker push <ECR_REPOSITORY_URI>:latest
+
+# 3. Trigger ECS rollout
+aws ecs update-service --region us-east-2 --cluster <ECS_CLUSTER_NAME> --service <ECS_SERVICE_NAME> --force-new-deployment
+```
+
+---
+
+## 5. Step 4 — Temporary On-Demand Neptune Analytics Import & Validation
+Only spin up Neptune Analytics when validating the full ~1.48M-node graph or running a KG rebuild:
+```bash
+# Create temporary 16 m-NCU (or higher if memory requires) graph & import CSVs
+aws neptune-graph create-graph --region us-east-2 --graph-name autoclimds-kg-verify --provisioned-memory 16
+aws neptune-graph start-import-task --region us-east-2 \
+  --graph-identifier <NEW_GRAPH_ID> \
+  --source s3://<UNIQUE_NEW_S3_BUCKET>/neptune_csvs/ \
+  --format CSV \
+  --role-arn <NEPTUNE_S3_IMPORT_ROLE_ARN>
+```
+1. Wait for import completion (`aws neptune-graph get-import-task`).
+2. Save a snapshot (`python infra/scripts/export_and_backup.py --snapshot-graph-id <NEW_GRAPH_ID> --snapshot-name autoclimds-verified-v3`).
+3. Verify queries against the graph, then **delete or pause** the running graph if continuous Neptune runtime is not required.
+
+---
+
+## 6. Step 5 — Validate Rebuild Before Cutting Over
+1. **Health Check:** `curl http://<ALB_URL>/_stcore/health` → expect `200 ok`.
+2. **Unit Test Suite:** `python -m unittest discover -s tests -v` → expect all tests `OK`.
+3. **UI Smoke Test:** Sign in at `http://<ALB_URL>`, run one **ERA5**, one **CMIP6**, and one **NASA/NOAA** query (confirm links & downloads work).
+4. **Old-Account Cleanup (Only After Ray Signs Off):**
+   - Stop/delete old `AutoClimDS-Cluster` (`AutoClimDS-Task` service), old `climds-alb-...`, and running `g-i89ayfy7d2` graph in account `6820-3346-7946`.
+   - Confirm **`Canvas`'s climate-resilient app** remains completely untouched.
+   - Verify in **Billing → Cost Explorer** that hourly Neptune & ECS charges drop to `$0` in the old account.
