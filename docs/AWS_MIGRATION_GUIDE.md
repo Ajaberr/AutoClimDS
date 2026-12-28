@@ -1,7 +1,7 @@
 # AutoClimDS AWS Migration & New-Account Rebuild Guide
 
 > **Goal:** Rebuild **AutoClimDS (`v3`)** cleanly inside a new target AWS account (`us-east-2` Ohio) using [`infra/cloudformation/autoclimds-stack.yaml`](../infra/cloudformation/autoclimds-stack.yaml), verify the Knowledge Graph on demand, and decommission old AutoClimDS compute without touching **Canvas’s climate-resilient app**.  
-> **Companion Docs:** [`docs/DEVELOPER_GUIDE.md`](DEVELOPER_GUIDE.md) | [`docs/USER_GUIDE.md`](USER_GUIDE.md)
+> **Companion Docs:** [`docs/COST_PROPOSAL_MAINTENANCE.md`](COST_PROPOSAL_MAINTENANCE.md) | [`docs/COST_PROPOSAL_TRANSITION.md`](COST_PROPOSAL_TRANSITION.md) | [`docs/DEVELOPER_GUIDE.md`](DEVELOPER_GUIDE.md) | [`docs/USER_GUIDE.md`](USER_GUIDE.md)
 
 ---
 
@@ -98,7 +98,19 @@ aws neptune-graph start-import-task --region us-east-2 \
 1. **Health Check:** `curl http://<ALB_URL>/_stcore/health` → expect `200 ok`.
 2. **Unit Test Suite:** `python -m unittest discover -s tests -v` → expect all tests `OK`.
 3. **UI Smoke Test:** Sign in at `http://<ALB_URL>`, run one **ERA5**, one **CMIP6**, and one **NASA/NOAA** query (confirm links & downloads work).
-4. **Old-Account Cleanup (Only After Ray Signs Off):**
-   - Stop/delete old `AutoClimDS-Cluster` (`AutoClimDS-Task` service), old `climds-alb-...`, and running `g-i89ayfy7d2` graph in account `6820-3346-7946`.
+4. **Old-Account Final Cleanup (Dec 31, Only After Ray Signs Off):**
+   - `g-i89ayfy7d2` and `columbia-library-neptune` are already snapshotted & deleted, and both ECS services are scaled to `0/0`.
+   - Delete the two dormant `0/0` ECS services (`AutoClimDS-MCP-Service`, `AutoClimDS-Task-service-qndjc3v8`) and old `climds-alb-...` in account `6820-3346-7946` (`us-east-2`) to eliminate the remaining `~$16.43/mo` base ALB fee.
    - Confirm **`Canvas`'s climate-resilient app** remains completely untouched.
-   - Verify in **Billing → Cost Explorer** that hourly Neptune & ECS charges drop to `$0` in the old account.
+   - Verify in **Billing → Cost Explorer** that daily Neptune & ECS charges drop to `~$0`.
+
+---
+
+## 7. Quick Cost Reference (See Detailed Proposals)
+- **Ongoing Maintenance ([`COST_PROPOSAL_MAINTENANCE.md`](COST_PROPOSAL_MAINTENANCE.md)):**
+  - Old idle compute shut down (Dec 27–28): **`~$1,195/mo` → `~$17–$18/mo`** (`~$2.15–$3.22/mo` post-ALB delete).
+  - **Scenario A (Classroom Scheduled):** `~$41/mo` (`~$248` / 6 mo, `~$495` / 12 mo).
+  - **Scenario B (Classroom 24/7):** `~$72–$79/mo` (`~$433–$477` / 6 mo, `~$867–$953` / 12 mo).
+  - **Scenario C (Research 24/7 + On-Demand Neptune + Sonnet 5):** `~$134–$154/mo` (`~$803–$925` / 6 mo, `~$1,607–$1,850` / 12 mo).
+- **One-Time Transition ([`COST_PROPOSAL_TRANSITION.md`](COST_PROPOSAL_TRANSITION.md)):**
+  - Total one-time migration & temporary Neptune validation: **`~$19.86 – $48.67`** (expected `~$25.67`, payback **`< 2 days`**).
