@@ -9,15 +9,15 @@
 
 ## 1. Old-Account Shutdown Status (`6820-3346-7946`)
 
-| Resource | Region | Status (Dec 28, 2026) | Hourly Billing Stopped? | Monthly Compute Avoided |
+| Resource | Region | Status (Dec 28, 2026) | Hourly Billing Stopped? | Verified Monthly Avoided |
 | :--- | :---: | :--- | :---: | :---: |
-| **`columbia-library-neptune`** (`2 × db.r8g.xlarge`) | `us-east-1` | Manual snapshot **`cliosnapshot`** saved (`Dec 27, 14:08:23`); Writer, Reader & cluster **deleted** | **Yes** | **`~$697.88 / mo`** |
-| **`g-i89ayfy7d2`** (`16 m-NCU` Neptune Analytics) | `us-east-2` | Snapshot saved, deletion protection disabled, graph **deleted** (Ray approved; `autoclim-kg` MCP offline) | **Yes** | **`~$350.40 / mo`** *(active)* |
-| **`AutoClimDS-MCP-Service`** (ECS Fargate) | `us-east-2` | Scaled to **`0/0` Tasks running** | **Yes** | **`~$43.47 / mo`** *(est.)* |
-| **`AutoClimDS-Task-service-qndjc3v8`** (ECS Fargate) | `us-east-2` | Scaled to **`0/0` Tasks running** | **Yes** | **`~$86.94 / mo`** *(est.)* |
+| **`columbia-library-neptune`** (`2 × db.r8g.xlarge`) | `us-east-1` | Manual snapshot **`cliosnapshot`** saved (`Dec 27, 14:08:23`); Writer, Reader & cluster **deleted** | **Yes** | **`~$1,073 – $1,109 / mo`** *(Oct/Nov actual delta)* |
+| **`g-i89ayfy7d2`** (`16 m-NCU` Neptune Analytics) | `us-east-2` | Snapshot saved, deletion protection disabled, graph **deleted** (Ray approved; `autoclim-kg` MCP offline) | **Yes** | **`$345.60 – $357.12 / mo`** *(Jun–Aug exact actuals)* |
+| **`AutoClimDS-MCP-Service` + `AutoClimDS-Task-service-qndjc3v8`** (ECS) | `us-east-2` | Both scaled to **`0/0` Tasks running** | **Yes** | **Up to `$224.05 / mo`** *(total acct ECS, Nov 2026)* |
 | **`climds-alb-...`** (Application Load Balancer) | `us-east-2` | Dormant pending Dec 31 delete after new-account check | Pending Dec 31 | `~$16.43 / mo` *(remaining)* |
+| **`s3://autoclimds-simulation-kg/`** | `us-east-2` | **Backed up off-AWS** (`157` files, **`6.59 GB`**, SHA-256 manifest) | N/A | Storage only (`~$0.15/mo`) |
 | **Canvas Climate-Resilient App** | Account | **100% Untouched** | N/A | N/A |
-| **Total Monthly Compute Already Stopped** | | | | **`~$1,179 / mo`** *(list rate)* |
+| **Total Monthly Neptune + ECS Avoided** | | | | **`~$1,643 / mo`** *(Nov billed actuals)* |
 
 ---
 
@@ -34,7 +34,7 @@
 | **7. End-to-End Smoke & Benchmark Tests (Bedrock)** | `10–37` smoke/regression tests (`Haiku 4.5` + `Sonnet 5`) | Anchored to verified `query_ledger.py` actuals (`$1.78` for `37` queries) | **`$1.50`** | **`$2.50`** | **`$5.00`** |
 | **Total One-Time Transition Cost** | | | **`~$19.86`** | **`~$25.67`** | **`~$48.67`** |
 
-> **Payback Time:** Stopping old running Neptune & ECS compute (`~$1,179/mo` list run-rate, or `~$39/day`) pays back the entire one-time transition cost (`~$20–$49`) in **less than 2 days** (expected payback **~16 hours**).
+> **Payback Time:** Stopping old running Neptune & ECS compute (**`~$1,643/mo` verified Nov 2026 actuals**, or `~$55/day`) pays back the entire one-time transition cost (`~$20–$49`) in **less than 1 day** (expected payback **~11 hours**).
 
 ---
 
@@ -69,14 +69,7 @@ If the old account snapshots and buckets are retained dormant after Dec 31 ALB d
 ## 5. Verification Checklist Before Final Dec 31 Decommission
 
 1. **`DONE` (Dec 27–28):** `cliosnapshot` (`us-east-1`) and `g-i89ayfy7d2` snapshot (`us-east-2`) saved; both Neptune runtimes deleted; both ECS services scaled to `0/0`.
-2. **`PENDING`:** Run off-AWS S3 backup and verify SHA-256 manifest:
-   ```bash
-   python infra/scripts/export_and_backup.py \
-     --bucket autoclimds-simulation-kg \
-     --out-dir ./autoclimds_s3_backup_2026-12 \
-     --no-sign-request
-   ```
-   Also confirm `ColumbiaLibraryDataGraph` source CSVs/JSONs are backed up outside AWS.
+2. **`DONE` (Dec 28):** Off-AWS S3 backup completed to `C:\Users\ayon-\Desktop\autoclimds_s3_backup_2026-12` (**`157` files, `6,594,408,324` bytes / `~6.59 GB`**, SHA-256 verified in `backup_manifest.json`). *Still confirm `ColumbiaLibraryDataGraph` source CSVs/JSONs are backed up outside AWS.*
 3. **`PENDING`:** Ray deploys [`infra/cloudformation/autoclimds-stack.yaml`](../infra/cloudformation/autoclimds-stack.yaml) in the new AWS account, passes `/_stcore/health`, SQLite/CMIP6/ERA5 smoke tests, and temporary Neptune import validation (`StartImportTask` → snapshot → delete graph).
 4. **`PENDING (Dec 31)`:** Delete dormant old ECS services (`AutoClimDS-MCP-Service`, `AutoClimDS-Task-service-qndjc3v8`) and `climds-alb-...` (drops the remaining `~$16.43/mo` base ALB fee). Confirm **Canvas’s climate-resilient app** is 100% untouched.
 5. **`PENDING (Dec 31+)`:** Confirm in **AWS Billing → Cost Explorer** that daily Neptune & Fargate charges in `6820-3346-7946` dropped to `~$0`.

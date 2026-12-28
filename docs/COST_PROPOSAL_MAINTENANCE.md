@@ -9,19 +9,18 @@
 
 ## 1. Executive Summary & Monthly Compute Savings Captured
 
-Following the Dec 27–28, 2026 shutdown of idle compute in the old account (`6820-3346-7946`), the ongoing list-rate compute burn dropped by **~98.5%** (`~$1,195/mo` → `~$17–$18/mo` while the dormant ALB awaits Dec 31 deletion, and **`~$2.15–$3.22/mo`** dormant archive storage once deleted).
+Following the Dec 27–28, 2026 shutdown of idle compute in the old account (`6820-3346-7946`), the two Neptune services alone — verified at **`$1,418.72/mo` (Nov 2026) and `$1,466.01/mo` (Oct 2026)** in AWS Cost Explorer — are now shut down, along with the AutoClimDS ECS tasks (account-wide ECS billed **`$224.05/mo` in Nov 2026**).
 
-| Shut-Down Resource (Old Account `6820-3346-7946`) | Region | Prior Config | Prior Monthly List Rate | Status (Dec 28, 2026) | Ongoing Monthly Cost Now |
+| Shut-Down Resource (Old Account `6820-3346-7946`) | Region | Verified Config | Verified Nov 2026 Actual | Status (Dec 28, 2026) | Ongoing Monthly Cost Now |
 | :--- | :---: | :--- | :---: | :---: | :---: |
-| **`columbia-library-neptune`** *(Library)* | `us-east-1` | `2 × db.r8g.xlarge` (`~$0.478/hr` each) | **`~$697.88 / mo`** | Manual snapshot **`cliosnapshot`** saved (`Dec 27, 14:08:23`); Writer, Reader & cluster **deleted** | **`~$0.21–$0.63 / mo`** *(snapshot only)* |
-| **`g-i89ayfy7d2`** *(AutoClimDS KG)* | `us-east-2` | `16 m-NCU` (`$0.03/m-NCU-hr` = `$0.48/hr`) | **`~$350.40 / mo`** *(active)* / `$35.04` *(paused)* | Snapshot saved; deletion protection off; graph **deleted** (Ray approved) | **`~$0.21–$0.63 / mo`** *(snapshot only)* |
-| **`AutoClimDS-MCP-Service`** *(ECS Fargate)* | `us-east-2` | `1` Fargate task *(est. `1 vCPU, 4 GB`)* | **`~$43.47 / mo`** | Scaled to **`0/0` Tasks running** | **`$0.00 / mo`** |
-| **`AutoClimDS-Task-service-qndjc3v8`** *(ECS Fargate)* | `us-east-2` | `2` Fargate tasks *(est. `1 vCPU, 4 GB` each)* | **`~$86.94 / mo`** | Scaled to **`0/0` Tasks running** | **`$0.00 / mo`** |
-| **Dormant ALB (`climds-alb-...`)** | `us-east-2` | `1` ALB base (`$0.0225/hr × 730`) | `~$16.43 / mo` | Remains until Dec 31 delete | `~$16.43 / mo` *(drops to `$0` on Dec 31)* |
-| **S3 (`s3://autoclimds-simulation-kg/`)** | `us-east-2` | `~10–20 GB` (`neptune_csvs/` + JSONs) | `~$0.23–$0.46 / mo` | Retained until off-AWS archive verified | `~$0.23–$0.46 / mo` |
-| **Total Monthly List Run-Rate** | | | **`~$1,195 / mo`** *(if all left running)* | | **`~$17–$18 / mo`** *(drops to `~$2.15–$3.22/mo` post-ALB)* |
+| **`columbia-library-neptune`** *(Library)* | `us-east-1` | `2 × db.r8g.xlarge` | **`~$1,073 – $1,109 / mo`** *(Oct/Nov delta over baseline)* | Manual snapshot **`cliosnapshot`** saved (`Dec 27, 14:08:23`); Writer, Reader & cluster **deleted** | **`~$0.21–$0.63 / mo`** *(snapshot only)* |
+| **`g-i89ayfy7d2`** *(AutoClimDS KG)* | `us-east-2` | `16 m-NCU` (`$0.48/hr` exact) | **`$345.60 – $357.12 / mo`** *(Jun–Aug exact actuals)* | Snapshot saved; deletion protection off; graph **deleted** (Ray approved) | **`~$0.21–$0.63 / mo`** *(snapshot only)* |
+| **`AutoClimDS-MCP-Service` + `AutoClimDS-Task-service-qndjc3v8`** *(ECS)* | `us-east-2` | `1 + 2` Fargate tasks | **`$224.05 / mo`** *(total account ECS, Nov 2026)* | Both scaled to **`0/0` Tasks running** | **`$0.00 / mo`** *(AutoClimDS tasks)* |
+| **Dormant ALB (`climds-alb-...`)** | `us-east-2` | `1` ALB base (`$0.0225/hr`) | `~$16.43 / mo` *(subset of `$48.64` acct ELB)* | Remains until Dec 31 delete | `~$16.43 / mo` *(drops to `$0` on Dec 31)* |
+| **S3 (`s3://autoclimds-simulation-kg/`)** | `us-east-2` | **`6.59 GB` (`157` files verified)** | **`$1.17 / mo`** *(total acct S3, Nov 2026)* | **Backed up off-AWS** w/ SHA-256 manifest | `~$0.15 / mo` *(bucket subset)* |
+| **Neptune + ECS Savings Captured** | | | **`~$1,643 / mo` *(Nov billed)*** | | **`~$17–$18 / mo`** *(drops to `~$2–$3/mo` post-ALB)* |
 
-> **Audit Caveat — List Rates vs. Billed Actuals:** All figures in this document use official AWS on-demand list pricing (`aws.amazon.com`). Actual December month-to-date billed totals (including historical ECS CPU/memory sizing, EFS GB, EBS/snapshot GB, and CloudWatch log volume) should be reconciled against **AWS Billing → Cost Explorer** (see Section 8 template).
+> **Note on Shared Account Charges (`6820-3346-7946`):** Cost Explorer also shows non-Neptune/non-AutoClimDS services — **VPC (`$115–$119/mo`)**, **App Runner (`$60–$63/mo`)**, **additional ELBs (`~$32/mo`)**, **EC2-Other (`$34–$36/mo`)**, **EC2-Instances (`$36.61` in Nov)**, **WAF (`~$7/mo`)**, and **GuardDuty (`~$3.50/mo`)** — some of which belong to **Canvas's climate-resilient app** or shared VPC/NAT infrastructure. Leave those untouched unless an account admin confirms ownership.
 
 ---
 
@@ -138,17 +137,27 @@ Separating **graph construction** (occasional batch import) from **graph queryin
 
 ---
 
-## 8. Cost Explorer Reconciliation Template (Actuals vs. Estimates)
+## 8. Verified Historical Cost Explorer Actuals (`6820-3346-7946`, Jun–Nov 2026)
 
-Before finalizing grant/credit requests, record the actual billed figures from **AWS Billing → Cost Explorer (`6820-3346-7946`)** grouped by **Service** and **Region**:
+Exported directly from **AWS Billing → Cost Explorer (`costs.csv`, unblended costs)**. Total 6-month spend: **`$7,781.29`** (**`$1,296.88/mo`** average; jumped to **`$1,988.67` in Oct** and **`$1,963.81` in Nov** after `columbia-library-neptune` launched Sep 25).
 
-| Service | Dec 2026 MTD Actual ($) | Estimated List Rate ($) | Variance Notes |
-| :--- | :---: | :---: | :--- |
-| Amazon Neptune (`us-east-1` + `us-east-2`) | `TBD (Console)` | `~$1,048/mo` *(if full month)* | Both runtimes deleted Dec 27–28 |
-| Amazon ECS / Fargate (`us-east-2`) | `TBD (Console)` | `~$130/mo` *(3 tasks)* | Scaled to `0/0` Dec 28 |
-| Elastic Load Balancing (`us-east-2`) | `TBD (Console)` | `~$16.43/mo` base | Pending Dec 31 delete |
-| Amazon S3 / EFS / ECR / CloudWatch | `TBD (Console)` | `~$3–$6/mo` | Storage & logs |
-| Amazon Bedrock | `TBD (Console)` | `$1.78` logged *(37 queries)* | Varies with non-ledger tests |
+| AWS Service | Jun 2026 | Jul 2026 | Aug 2026 | Sep 2026 | Oct 2026 | Nov 2026 | **6-Mo Total** | Notes |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :--- |
+| **Amazon Neptune** | `$345.60` | `$357.12` | `$357.12` | `$519.34` | **`$1,466.01`** | **`$1,418.72`** | **`$4,463.91`** | Jun–Aug = `g-i89ayfy7d2` (`16 m-NCU` exact); Oct–Nov adds `columbia-library-neptune` (`~$1,073–$1,109/mo`) |
+| **ECS (Fargate)** | `$199.13` | `$208.90` | `$225.76` | `$218.47` | `$225.82` | `$224.05` | **`$1,302.15`** | Account-wide ECS (AutoClimDS tasks scaled to `0/0` Dec 28) |
+| **VPC** | `$93.88` | `$100.87` | `$104.09` | `$103.81` | `$119.09` | `$115.08` | **`$636.83`** | Shared NAT Gateway / public IPv4 (check before deleting) |
+| **App Runner** | `$60.49` | `$62.52` | `$62.51` | `$60.67` | `$62.51` | `$60.50` | **`$369.19`** | Likely Canvas or another shared app — **do not touch** |
+| **Elastic Load Balancing** | `$49.08` | `$50.64` | `$50.27` | `$48.67` | `$50.26` | `$48.64` | **`$297.55`** | Multiple ALBs (`climds-alb` ≈ `$16.43/mo` base) |
+| **EC2-Other** | `$34.33` | `$35.41` | `$35.41` | `$34.33` | `$35.60` | `$34.33` | **`$209.40`** | EBS / NAT data transfer |
+| **Bedrock (All Claude models + base)** | `$63.29` | `$143.49` | `$110.80` | `$36.38` | `$8.93` | `$7.67` | **`$372.62`** | 6-mo: Sonnet 4 `$180.90`, Sonnet 4.6 `$159.56`, Sonnet 5 `$17.49`, Sonnet 4.5 `$8.51`, Haiku 4.5 `$2.98`, other `$3.26` |
+| **EC2-Instances** | `$0.00` | `$0.00` | `$0.00` | `$0.00` | `$0.94` | `$36.61` | **`$37.55`** | Spike in Nov 2026 — verify owner |
+| **WAF + GuardDuty** | `$3.69` | `$4.72` | `$10.90` | `$10.77` | `$10.76` | `$10.55` | **`$51.40`** | Account-level security baseline |
+| **CloudWatch** | `$0.43` | `$0.86` | `$3.86` | `$4.01` | `$3.94` | `$3.84` | **`$16.94`** | Logs & metrics |
+| **S3** | `$1.25` | `$0.83` | `$4.13` | `$1.01` | `$1.23` | `$1.17` | **`$9.62`** | Verified off-AWS `autoclimds-simulation-kg` backup = **`6.59 GB`** |
+| **EFS + ECR + KMS + Backup + CF** | `$1.51` | `$3.12` | `$4.92` | `$3.13` | `$3.96` | `$3.00` | **`$19.65`** | EFS actual = only `$0.27–$0.35/mo` in Oct–Nov |
+| **Total Billed (incl. credits/data)** | **`$851.75`** | **`$968.08`** | **`$966.44`** | **`$1,042.54`** | **`$1,988.67`** | **`$1,963.81`** | **`$7,781.29`** | Excludes **Dec 2026 MTD** (add once invoice closes) |
+
+*Key Takeaway:* Moving AutoClimDS to a **clean, dedicated sandbox account** avoids inheriting legacy shared VPC/NAT/App Runner charges (`~$225+/mo`), while eliminating continuous Neptune (`$1,419–$1,466/mo` actual) brings the entire project down to **`$41–$154/mo`** depending on Classroom vs. Research mode.
 
 ---
 
