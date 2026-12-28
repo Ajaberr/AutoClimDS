@@ -5,10 +5,11 @@
 
 ---
 
-## 1. Current Migration Status Checklist
-- **Library Neptune (`columbia-library-neptune`, `us-east-1`):** `DONE` — Manual snapshot **`cliosnapshot`** saved (`Available`), both `db.r8g.xlarge` instances & cluster deleted on Dec 27, 2026.
+## 1. Current Migration Status Checklist (Updated Dec 28, 2026)
+- **Library Neptune (`columbia-library-neptune`, `us-east-1`):** `DONE` — Manual snapshot **`cliosnapshot`** saved (`Available`, `Completed`, `Dec 27, 2026, 14:08:23`); both `db.r8g.xlarge` instances & cluster deleted.
+- **AutoClimDS Neptune Analytics (`g-i89ayfy7d2`, `us-east-2`, `16 m-NCU`):** `DONE` — Snapshot saved, deletion protection disabled, and graph deleted (Ray approved; `autoclim-kg` MCP endpoint offline).
+- **AutoClimDS ECS Services (`AutoClimDS-Cluster`, `us-east-2`):** `DONE (Paused at 0/0)` — Both `AutoClimDS-MCP-Service` and `AutoClimDS-Task-service-qndjc3v8` scaled to **`0/0` Tasks running**. Dormant ALB (`climds-alb-...`) remains until final Dec 31 delete.
 - **AutoClimDS Source Data (`s3://autoclimds-simulation-kg/`):** Back up off AWS before retiring the old account (`infra/scripts/export_and_backup.py`).
-- **AutoClimDS Neptune Analytics (`g-i89ayfy7d2`, `us-east-2`):** Keep active only until Ray confirms no live `A1` benchmark runs depend on it and the new-account graph import passes validation.
 - **Canvas Climate-Resilient App:** **Do not modify or delete.**
 
 ---
