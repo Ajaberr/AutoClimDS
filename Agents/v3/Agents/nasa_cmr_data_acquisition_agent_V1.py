@@ -954,12 +954,124 @@ class CMRKnowledgeGraphConnector:
             print(f" Neptune query failed: {e}")
             return {"results": []}
 
-    def search_datasets_by_keywords(self, keywords: str, limit: int = 10) -> List[Dict]:
-        """Search for NASA CMR datasets using science keywords"""
-        try:
-            # Build search query for datasets
-            search_terms = keywords.lower().replace(" ", "").replace(",", " OR ")
+    _SQLITE_KG_DOWNLOAD_ATTEMPTED = False
 
+    def _ensure_sqlite_kg_db(self, db_path: str = "climate_knowledge_graph.db") -> bool:
+        """Auto-download the full 106K NASA/NOAA SQLite KG DB from S3 once if missing/small."""
+        import os
+        from pathlib import Path
+
+        target = Path(db_path)
+        min_bytes = int(os.getenv("SQLITE_KG_MIN_BYTES", str(100 * 1024 * 1024)))
+        if target.exists() and target.stat().st_size >= min_bytes:
+            return True
+        if os.getenv("SQLITE_KG_AUTO_DOWNLOAD", "1").lower() in ("0", "false", "no"):
+            return target.exists()
+        if type(self)._SQLITE_KG_DOWNLOAD_ATTEMPTED:
+            return target.exists()
+        type(self)._SQLITE_KG_DOWNLOAD_ATTEMPTED = True
+
+        bucket = (
+            os.getenv("SQLITE_KG_S3_BUCKET")
+            or os.getenv("DATA_BUCKET")
+            or os.getenv("S3_DATA_BUCKET")
+            or "autoclimds-databucket-xywzg0spmapk"
+        ).strip()
+        key = os.getenv("SQLITE_KG_S3_KEY", "climate_knowledge_graph.db").strip()
+        region = os.getenv("AWS_REGION", os.getenv("AWS_DEFAULT_REGION", "us-east-2")).strip()
+        tmp_path = target.with_suffix(target.suffix + ".tmp")
+        try:
+            import boto3
+            s3 = boto3.client("s3", region_name=region)
+            print(f" Downloading SQLite KG from s3://{bucket}/{key} -> {target} ...")
+            target.parent.mkdir(parents=True, exist_ok=True)
+            try:
+                s3.download_file(bucket, key, str(tmp_path))
+            except Exception:
+                if key != "climate_knowledge_graph_full_106k.db":
+                    s3.download_file(bucket, "climate_knowledge_graph_full_106k.db", str(tmp_path))
+                else:
+                    raise
+            os.replace(tmp_path, target)
+            print(f" SQLite KG ready ({target.stat().st_size / (1024**2):.1f} MB)")
+            return True
+        except Exception as e:
+            print(f" SQLite KG S3 auto-download skipped/failed: {e}")
+            try:
+                if tmp_path.exists():
+                    tmp_path.unlink()
+            except OSError:
+                pass
+            return target.exists()
+
+    def _search_sqlite_datasets(self, keywords: str, limit: int = 10, db_path: str = "climate_knowledge_graph.db") -> List[Dict]:
+        """Local SQLite fallback search using FTS5 (`stored_datasets_fts`, AND first then OR) with LIKE fallback."""
+        import json
+        import re
+        import sqlite3
+        from pathlib import Path
+
+        self._ensure_sqlite_kg_db(db_path)
+        if not Path(db_path).exists():
+            return []
+        tokens = [t for t in re.findall(r"[A-Za-z0-9_]+", keywords or "") if len(t) > 1]
+        if not tokens:
+            return []
+        with sqlite3.connect(db_path) as conn:
+            has_fts = conn.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='stored_datasets_fts'"
+            ).fetchone()
+            rows = []
+            if has_fts:
+                for joiner in (" AND ", " OR "):
+                    fts_query = joiner.join(f'"{t}"' for t in tokens[:8])
+                    rows = conn.execute(
+                        """
+                        SELECT s.dataset_id, s.title, s.short_name, s.dataset_properties, s.links
+                        FROM stored_datasets_fts f
+                        JOIN stored_datasets s ON s.dataset_id = f.dataset_id
+                        WHERE stored_datasets_fts MATCH ?
+                        ORDER BY bm25(stored_datasets_fts)
+                        LIMIT ?
+                        """,
+                        (fts_query, limit),
+                    ).fetchall()
+                    if rows:
+                        break
+            if not rows:
+                like_pat = f"%{tokens[0].lower()}%"
+                rows = conn.execute(
+                    """
+                    SELECT dataset_id, title, short_name, dataset_properties, links
+                    FROM stored_datasets
+                    WHERE lower(COALESCE(title, '')) LIKE ?
+                       OR lower(COALESCE(short_name, '')) LIKE ?
+                       OR lower(COALESCE(dataset_properties, '')) LIKE ?
+                    ORDER BY title
+                    LIMIT ?
+                    """,
+                    (like_pat, like_pat, like_pat, limit),
+                ).fetchall()
+        results = []
+        for ds_id, title, short_name, props_raw, links_raw in rows:
+            try:
+                props = json.loads(props_raw) if props_raw else {}
+            except json.JSONDecodeError:
+                props = {}
+            results.append({
+                "dataset_id": ds_id,
+                "title": title,
+                "short_name": short_name,
+                "data_center": props.get("data_center") or props.get("archive_center", ""),
+                "science_keywords": props.get("science_keywords", ""),
+                "links": links_raw or "",
+                "doi": props.get("doi", ""),
+            })
+        return results
+
+    def search_datasets_by_keywords(self, keywords: str, limit: int = 10) -> List[Dict]:
+        """Search for NASA CMR / NOAA datasets (local SQLite FTS5 fallback when Neptune is off)."""
+        try:
             query = f"""
             MATCH (d:Dataset)
             WHERE toLower(d.title) CONTAINS '{keywords.lower()}'
@@ -977,10 +1089,16 @@ class CMRKnowledgeGraphConnector:
             """
 
             result = self.execute_query(query)
-            return result.get("results", [])
-
+            rows = result.get("results", [])
+            if rows:
+                return rows
         except Exception as e:
-            print(f" Dataset search failed: {e}")
+            print(f" Neptune dataset search unavailable, falling back to SQLite: {e}")
+
+        try:
+            return self._search_sqlite_datasets(keywords, limit=limit)
+        except Exception as e:
+            print(f" SQLite dataset search failed: {e}")
             return []
 
     def get_dataset_metadata(self, dataset_id: str) -> Dict:
@@ -1082,8 +1200,53 @@ class CMRKnowledgeGraphConnector:
             print(f" Dataset metadata retrieval failed: {e}")
             return {}
 
+    def _get_sqlite_dataset_relationships(self, dataset_id: str, db_path: str = "climate_knowledge_graph.db") -> Dict:
+        """Fetch dataset relationships from local SQLite `dataset_relationships` table."""
+        import json
+        import sqlite3
+        from pathlib import Path
+
+        self._ensure_sqlite_kg_db(db_path)
+        if not Path(db_path).exists():
+            return {}
+        relationships: Dict[str, List[Dict]] = {}
+        with sqlite3.connect(db_path) as conn:
+            rows = conn.execute(
+                """
+                SELECT relationship_type, connected_id, connected_labels, connected_properties
+                FROM dataset_relationships
+                WHERE dataset_id = ?
+                ORDER BY relationship_type
+                LIMIT 50
+                """,
+                (dataset_id.strip(),),
+            ).fetchall()
+        for rel_type, connected_id, labels_raw, props_raw in rows:
+            rel_key = rel_type or "unknown"
+            try:
+                labels = json.loads(labels_raw) if labels_raw else []
+            except json.JSONDecodeError:
+                labels = []
+            try:
+                props = json.loads(props_raw) if props_raw else {}
+            except json.JSONDecodeError:
+                props = {}
+            relationships.setdefault(rel_key, []).append({
+                "id": connected_id,
+                "labels": labels,
+                "properties": props,
+            })
+        return relationships
+
     def get_dataset_relationships(self, dataset_id: str) -> Dict:
-        """Get all relationships and connected entities for a dataset"""
+        """Get all relationships and connected entities for a dataset (SQLite first, Neptune fallback)."""
+        try:
+            local_rels = self._get_sqlite_dataset_relationships(dataset_id)
+            if local_rels:
+                return local_rels
+        except Exception as e:
+            print(f" SQLite relationships lookup failed: {e}")
+
         try:
             query = f"""
             MATCH (d:Dataset)-[r]-(connected)
@@ -2572,6 +2735,62 @@ class DownloadNOAADataTool(BaseTool):
         except Exception as e:
             return f" Error downloading NOAA data: {str(e)}"
 
+
+
+class SearchStoredDatasetsTool(BaseTool):
+    """Search ~109K stored NASA/NOAA datasets using local SQLite FTS5 (Neptune fallback)."""
+    name: str = "search_stored_datasets"
+    description: str = (
+        "Search all ~109K stored NASA/NOAA datasets by keywords using local SQLite FTS5 "
+        "(falls back to Neptune/LIKE when needed). Input: keywords string, or 'keywords|limit' "
+        "(e.g. 'MODIS sea surface temperature|10'). Returns real dataset_id, title, short_name, data_center, DOI, and links."
+    )
+
+    def _run(self, query: str, run_manager: Optional[CallbackManagerForToolRun] = None) -> str:
+        try:
+            raw = (query or "").strip()
+            if not raw:
+                return "Please provide search keywords (e.g. 'MODIS sea surface temperature|10')."
+            if "|" in raw:
+                kw_part, lim_part = raw.rsplit("|", 1)
+                keywords = kw_part.strip()
+                try:
+                    limit = max(1, min(50, int(lim_part.strip())))
+                except ValueError:
+                    keywords = raw
+                    limit = 10
+            else:
+                keywords = raw
+                limit = 10
+
+            matches = kg_connector.search_datasets_by_keywords(keywords, limit=limit)
+            if not matches:
+                return f"No stored NASA/NOAA datasets found for '{keywords}'."
+
+            lines = [f"Found {len(matches)} stored NASA/NOAA dataset(s) for '{keywords}':\n"]
+            for i, ds in enumerate(matches, 1):
+                ds_id = ds.get("dataset_id", "")
+                title = ds.get("title", "No title")
+                short_name = ds.get("short_name", "")
+                dc = ds.get("data_center", "")
+                doi = ds.get("doi", "")
+                links = ds.get("links", "")
+                if isinstance(links, list):
+                    link_preview = ", ".join(
+                        l.get("url", str(l)) if isinstance(l, dict) else str(l) for l in links[:3]
+                    )
+                else:
+                    link_preview = str(links)[:300]
+                lines.append(
+                    f"{i}. {title}\n"
+                    f"   - dataset_id: {ds_id}\n"
+                    f"   - short_name: {short_name} | data_center: {dc}"
+                    + (f" | doi: {doi}" if doi else "")
+                    + (f"\n   - links: {link_preview}" if link_preview and link_preview != "[]" else "")
+                )
+            return "\n".join(lines)
+        except Exception as e:
+            return f" Error searching stored datasets: {str(e)}"
 
 
 class ListAllStoredDatasetsTool(BaseTool):
@@ -4847,6 +5066,7 @@ def create_nasa_cmr_agent():
         QueryNOAADatasetTool(),               # NOAA: Query NOAA CDO API for dataset info
         SearchNOAALocationsTool(),            # NOAA: Search for location codes
         DownloadNOAADataTool(),               # NOAA: Download climate data from NOAA CDO API
+        SearchStoredDatasetsTool(),           # PRIMARY: Keyword search across ~109K NASA/NOAA datasets (SQLite FTS5)
         ListAllStoredDatasetsTool(),          # PRIMARY: List ALL datasets in database (no keyword filtering)
         ProcessAllDatasetsForDataAccessTool(), # COMPREHENSIVE: Process ALL datasets systematically for data access
         QueryExistingDatasetTool(),           # Database: Query specific existing datasets
@@ -4890,7 +5110,8 @@ def create_nasa_cmr_agent():
     CORE MISSION: Add data access (Earthdata URLs, NOAA API access, and S3 paths) to existing datasets, don't discover new ones!
 
     CAPABILITIES:
-    - Search existing stored datasets from the knowledge graph database
+    - Search ~109K stored NASA/NOAA datasets by keyword using 'search_stored_datasets' (local SQLite FTS5, $0 Neptune) — ALWAYS use this instead of inventing dataset IDs!
+    - List existing stored datasets from the knowledge graph database
     - Query NOAA Climate Data Online API for NOAA datasets (requires API token)
     - Download climate data directly from NOAA CDO API
     - Find data access locations (Earthdata URLs, NOAA API, and S3 paths) for stored datasets that lack access
@@ -4900,7 +5121,8 @@ def create_nasa_cmr_agent():
 
     SIMPLE DATABASE-FIRST WORKFLOW:
     0. ASK FOR CLARIFICATION: Use 'ask_data_processing_followup' WHENEVER you need more details about data processing, visualization, analysis goals, or output requirements - at ANY point in the workflow!
-    1. LIST ALL: Use 'list_all_stored_datasets' to see ALL datasets in database (NO keyword filtering)
+    1. SEARCH FIRST: Use 'search_stored_datasets' (e.g. "MODIS sea surface temperature|10") to find REAL matching NASA/NOAA datasets across ~109K stored entries via SQLite FTS5. NEVER invent dataset IDs or S3 URLs.
+    2. LIST ALL: Use 'list_all_stored_datasets' to see ALL datasets in database (NO keyword filtering)
     2. VALIDATE LINKS: Use 'validate_all_data_links_compatibility' to check which existing links work with current authentication
     3. PROCESS ALL: Use 'process_all_datasets_for_data_access' to systematically find access for ALL datasets (replaces existing paths with better ones)
     4. INDIVIDUAL: Use 'find_data_access_for_dataset' + 'add_data_url_to_dataset' for specific datasets (can replace existing paths)
@@ -4953,7 +5175,7 @@ def create_nasa_cmr_agent():
 
     WORKFLOW C - Research-Specific Data Access:
     User: "I need ocean temperature datasets"
-    1. list_all_stored_datasets: "100" (SHOW ALL DATASETS - LLM WILL IDENTIFY OCEAN DATASETS)
+    1. search_stored_datasets: "ocean temperature|15" (FAST FTS5 KEYWORD SEARCH ACROSS ~109K NASA/NOAA DATASETS)
     2. For ocean datasets: find_data_access_for_dataset: [dataset_id] (LLM FINDS RELEVANT ACCESS)
     3. load_data: [ocean_data_paths] (LOAD ACTUAL OCEAN TEMPERATURE DATA)
     4. validate_data_quality: [research context] (ASSESS DATA FOR RESEARCH)
@@ -5002,6 +5224,7 @@ def create_nasa_cmr_agent():
 def get_nasa_cmr_tools():
         """Get NASA CMR tools for orchestrator integration"""
         return [
+            SearchStoredDatasetsTool(),           # PRIMARY: Keyword search across ~109K NASA/NOAA datasets (SQLite FTS5)
             ListAllStoredDatasetsTool(),          # PRIMARY: List ALL datasets in database (no keyword filtering)
             ProcessAllDatasetsForDataAccessTool(), # COMPREHENSIVE: Process ALL datasets systematically for data access
             QueryExistingDatasetTool(),           # Database: Query specific existing datasets
