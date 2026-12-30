@@ -2,8 +2,19 @@
 
 > **Purpose:** Provide an itemized, auditable **6- to 12-month AWS cost estimate** separating **graph construction** (occasional) from **front-end & query use** (lean classroom vs. research modes), so leadership can right-size the new sandbox account and set realistic runway budgets.  
 > **Target Region:** US East (Ohio) / `us-east-2`  |  **Reference Old Account:** `6820-3346-7946`  
-| **Updated:** December 30, 2026  |  **Prepared for:** Prof. Tian Zheng  |  **Prepared by:** Ayon Roy & Ray Tang  
+> **Updated:** December 30, 2026  |  **Permission Policy:** `Autoclim-dev`  |  **Prepared for:** Prof. Tian Zheng  |  **Prepared by:** Ayon Roy & Ray Tang  
 > **Companion Docs:** [`COST_PROPOSAL_TRANSITION.md`](COST_PROPOSAL_TRANSITION.md) | [`AWS_MIGRATION_GUIDE.md`](AWS_MIGRATION_GUIDE.md) | [`DEVELOPER_GUIDE.md`](DEVELOPER_GUIDE.md)
+
+---
+
+## 0. Key Pricing, Access & Sizing Assumptions
+- **Permission Policy (`Autoclim-dev`):** Base `PowerUser` (`NotAction: [iam:*, cloudtrail:*]`, read-only `budgets:View*`) plus temporary inline policy `TempAutoClimDSStackRoles` scoped to `role/autoclimds-*` (`ecs-tasks`, `neptune-graph`, `codebuild`). **Zero IAM users or permanent access keys.** Full policy & setup gotchas live in [`AWS_MIGRATION_GUIDE.md`](AWS_MIGRATION_GUIDE.md) Section 2.
+- **Claude Bedrock Pricing (`us.` +10% Inference-Profile Premium):**
+  - **Haiku 4.5:** `$1.00 / $5.00` base → **`$1.10 / $5.50` per MTok** (**`~$0.033/query`** @ 15K in / 3K out)
+  - **Sonnet 5:** `$2.00 / $10.00` base → **`$2.20 / $11.00` per MTok** (**`~$0.099/query`** @ 15K in / 6K out)
+  - *(Verified directly in `us-east-2` Bedrock Console; note `Claude Haiku 5.5` is also available at `$0.11 / $0.55` per MTok as a future cost-reduction test option.)*
+- **App Task Sizing Caveat:** Old account ran **`4 vCPU × 2` app tasks** (`$224.05/mo` Nov ECS actual). New sandbox runs **`1 vCPU / 4 GB × 1` task** (`$43.47/mo` 24/7). Confirm responsiveness under multi-user classroom load before locking in budget (`+$30.18/mo` for 2 vCPU, `+$90.55/mo` for 4 vCPU).
+- **Cost-Allocation Tags:** `Project=AutoClimDS` and `Environment=classroom|research` are applied on all resources; payer-account activation is managed by CUIT.
 
 ---
 

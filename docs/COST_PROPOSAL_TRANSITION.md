@@ -2,8 +2,10 @@
 
 > **Purpose:** Itemize all one-time AWS costs to complete the **export, cleanup, new-account CloudFormation rebuild, and temporary Neptune graph verification** while leaving **Canvas’s climate-resilient app untouched**.  
 > **Regions:** `us-east-2` (Ohio — AutoClimDS) & `us-east-1` (N. Virginia — Library cleanup)  
-> **Updated:** December 30, 2026  |  **Prepared for:** Prof. Tian Zheng  |  **Prepared by:** Ayon Roy & Ray Tang  
+> **Updated:** December 30, 2026  |  **Permission Policy:** `Autoclim-dev`  |  **Prepared for:** Prof. Tian Zheng  |  **Prepared by:** Ayon Roy & Ray Tang  
 > **Companion Docs:** [`COST_PROPOSAL_MAINTENANCE.md`](COST_PROPOSAL_MAINTENANCE.md) | [`AWS_MIGRATION_GUIDE.md`](AWS_MIGRATION_GUIDE.md) | [`DEVELOPER_GUIDE.md`](DEVELOPER_GUIDE.md)
+
+> **Key Assumptions:** `Autoclim-dev` (Shibboleth SAML `PowerUser` + scoped `role/autoclimds-*` service roles, no IAM users) is used for deployment via CloudShell + CodeBuild (`DesiredCount=0` on initial CloudFormation deploy). Claude Bedrock rates use **`us.` +10% inference-profile pricing** (`Haiku 4.5`: `$1.10/$5.50`, `~$0.033/q`; `Sonnet 5`: `$2.20/$11.00`, `~$0.099/q`). See [`AWS_MIGRATION_GUIDE.md`](AWS_MIGRATION_GUIDE.md) Section 2 for full prerequisites.
 
 ---
 
