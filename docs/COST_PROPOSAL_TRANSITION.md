@@ -2,7 +2,7 @@
 
 > **Purpose:** Itemize all one-time AWS costs to complete the **export, cleanup, new-account CloudFormation rebuild, and temporary Neptune graph verification** while leaving **Canvas’s climate-resilient app untouched**.  
 > **Regions:** `us-east-2` (Ohio — AutoClimDS) & `us-east-1` (N. Virginia — Library cleanup)  
-> **Updated:** December 28, 2026  |  **Prepared for:** Prof. Tian Zheng  |  **Prepared by:** Ayon Roy & Ray Tang  
+> **Updated:** December 30, 2026  |  **Prepared for:** Prof. Tian Zheng  |  **Prepared by:** Ayon Roy & Ray Tang  
 > **Companion Docs:** [`COST_PROPOSAL_MAINTENANCE.md`](COST_PROPOSAL_MAINTENANCE.md) | [`AWS_MIGRATION_GUIDE.md`](AWS_MIGRATION_GUIDE.md) | [`DEVELOPER_GUIDE.md`](DEVELOPER_GUIDE.md)
 
 ---
@@ -52,9 +52,9 @@ Because `g-i89ayfy7d2` ran at `16 m-NCU`, start at **`16 m-NCU`** and scale up o
 
 ---
 
-## 4. Residual Monthly Storage (Zero Running Compute)
+## 4. Residual Old-Account Storage & Still-Running Infrastructure (`6820-3346-7946`)
 
-If the old account snapshots and buckets are retained dormant after Dec 31 ALB deletion:
+### 4A. Pure Dormant Archive Storage (Zero Compute)
 
 | Retained Dormant Asset | Size Estimate | Monthly Storage Cost | Notes |
 | :--- | :---: | :---: | :--- |
@@ -62,14 +62,29 @@ If the old account snapshots and buckets are retained dormant after Dec 31 ALB d
 | **`g-i89ayfy7d2` snapshot** (AutoClimDS Neptune Analytics, `us-east-2`) | `~10–30 GB` | `$0.21 – $0.63 / mo` | Fast restore backup of final KG state |
 | **`s3://autoclimds-simulation-kg/`** (`neptune_csvs/` + metadata JSONs) | `~10–20 GB` | `$0.23 – $0.46 / mo` | Public source CSVs & 384-d vectors |
 | **Old `AutoclimDS-Storage` EFS** *(until migrated or deleted)* | `~5 GB` | `$1.50 / mo` | `query_ledger.db`, sessions, reports |
-| **Total Dormant Archive Storage (Post-ALB Delete)** | | **`~$2.15 – $3.22 / mo`** | **`~$26 – $39 / year`** |
+| **Subtotal — Dormant Archive Storage Only** | | **`~$2.15 – $3.22 / mo`** | **`~$26 – $39 / year`** |
+
+### 4B. Remaining Active `us-east-2` Infrastructure (Unless Deleted!)
+
+> **Important Audit Finding:** Scaling ECS to `0/0` and deleting Neptune stopped `~$1,643/mo`, **but the following legacy `us-east-2` resources are still running** in `6820-3346-7946`. **Until these are deleted**, Step 5 (“old-account charges drop to `~$0` in Cost Explorer”) will **not** happen!
+
+| Still-Running Old-Account Resource (`us-east-2`) | Est. Monthly Cost | Notes / Action |
+| :--- | :---: | :--- |
+| **NAT Gateway** | **`~$32 / mo`** | Confirm ownership before deleting (check shared VPC/Canvas) |
+| **4 VPC Endpoints** | **`~$29 / mo`** | Delete only after confirming no active project uses them |
+| **Public IPv4 Addresses** | **`~$32 / mo`** | Tied to active ENIs / ALB / NAT / EC2 |
+| **AWS WAF** | **`~$7 / mo`** | Review web ACL association |
+| **2 EC2 Instances (`bastion` + `t3.medium`)** | **`~$35 – $40 / mo`** | Matches Nov Cost Explorer `EC2-Instances` (`$36.61`) |
+| **Dormant ALB (`climds-alb-...`)** | **`~$16.43 / mo`** | Pending Dec 31 delete |
+| **Subtotal — Remaining Active `us-east-2` Infra** | **`~$151 – $156 / mo`** | |
+| **Combined Old-Account Residual (4A + 4B)** | **`~$154 – $159 / mo`** | **Drops to `~$2–$3/mo` only after 4B cleanup** |
 
 ---
 
 ## 5. Verification Checklist Before Final Dec 31 Decommission
 
 1. **`DONE` (Dec 27–28):** `cliosnapshot` (`us-east-1`) and `g-i89ayfy7d2` snapshot (`us-east-2`) saved; both Neptune runtimes deleted; both ECS services scaled to `0/0`.
-2. **`DONE` (Dec 28):** Off-AWS S3 backup completed to `C:\Users\ayon-\Desktop\autoclimds_s3_backup_2026-12` (**`157` files, `6,594,408,324` bytes / `~6.59 GB`**, SHA-256 verified in `backup_manifest.json`). *Still confirm `ColumbiaLibraryDataGraph` source CSVs/JSONs are backed up outside AWS.*
-3. **`PENDING`:** Ray deploys [`infra/cloudformation/autoclimds-stack.yaml`](../infra/cloudformation/autoclimds-stack.yaml) in the new AWS account, passes `/_stcore/health`, SQLite/CMIP6/ERA5 smoke tests, and temporary Neptune import validation (`StartImportTask` → snapshot → delete graph).
-4. **`PENDING (Dec 31)`:** Delete dormant old ECS services (`AutoClimDS-MCP-Service`, `AutoClimDS-Task-service-qndjc3v8`) and `climds-alb-...` (drops the remaining `~$16.43/mo` base ALB fee). Confirm **Canvas’s climate-resilient app** is 100% untouched.
-5. **`PENDING (Dec 31+)`:** Confirm in **AWS Billing → Cost Explorer** that daily Neptune & Fargate charges in `6820-3346-7946` dropped to `~$0`.
+2. **`DONE` (Dec 28–30):** Off-AWS S3 backup completed to `C:\Users\ayon-\Desktop\autoclimds_s3_backup_2026-12` (**all 11/11 prefixes**, incl. `MLModel/` & `StormEventsData/`, SHA-256 verified) + uploaded to new sandbox bucket `autoclimds-databucket-xmveusoekmlf`. *Still confirm `ColumbiaLibraryDataGraph` source CSVs/JSONs are backed up outside AWS.*
+3. **`DONE` (Dec 30):** New sandbox (`917866274995`, `us-east-2`) deployed & verified live (`http://autocl-AppLo-32a0Qsj8stbF-919741217.us-east-2.elb.amazonaws.com`, `200 ok`, `Claude Haiku 4.5`, ERA5 & CMIP6 `HTTP 200`, `582.5 MB` 109K SQLite FTS5 DB live at `$0/mo` idle Neptune).
+4. **`PENDING (Dec 31 — Admin Audit):** Delete dormant old ECS services (`AutoClimDS-MCP-Service`, `AutoClimDS-Task-service-qndjc3v8`) and `climds-alb-...` (`~$16.43/mo`), **and** review/delete the remaining active `us-east-2` resources in Section 4B (NAT Gateway, 4 VPC endpoints, public IPv4s, WAF, bastion + `t3.medium` EC2s) once confirmed unused by **Canvas’s climate-resilient app**.
+5. **`PENDING (Dec 31+):** Confirm in **AWS Billing → Cost Explorer** that old-account `6820-3346-7946` spend drops to **`~$2–$3/mo` archive storage** (or note any Canvas-owned items explicitly left running).

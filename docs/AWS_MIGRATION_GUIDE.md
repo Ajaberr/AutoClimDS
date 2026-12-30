@@ -127,9 +127,9 @@ aws neptune-graph start-import-task --region us-east-2 \
 
 ## 7. Quick Cost Reference (See Detailed Proposals)
 - **Ongoing Maintenance ([`COST_PROPOSAL_MAINTENANCE.md`](COST_PROPOSAL_MAINTENANCE.md)):**
-  - Old idle compute shut down (Dec 27–28): Neptune actuals **`$1,418.72–$1,466.01/mo`** (Oct–Nov Cost Explorer) + ECS (`$224.05/mo` acct total) stopped → **`~$17–$18/mo`** now (`~$2.15–$3.22/mo` post-ALB delete).
-  - **Scenario A (Classroom Scheduled):** `~$41/mo` (`~$248` / 6 mo, `~$495` / 12 mo).
-  - **Scenario B (Classroom 24/7):** `~$72–$79/mo` (`~$433–$477` / 6 mo, `~$867–$953` / 12 mo).
-  - **Scenario C (Research 24/7 + On-Demand Neptune + Sonnet 5):** `~$134–$154/mo` (`~$803–$925` / 6 mo, `~$1,607–$1,850` / 12 mo).
+  - Old idle compute shut down (Dec 27–28): Neptune actuals **`$1,418.72–$1,466.01/mo`** (Oct–Nov Cost Explorer) + ECS (`$224.05/mo` acct total, old app ran `4 vCPU × 2 tasks`) stopped. Residual old-account infra still running (`NAT`, `4 VPC endpoints`, `public IPv4`, `WAF`, `2 EC2s`, `ALB`) totals **`~$151–$156/mo`** until audited/deleted (storage alone is `~$2.15–$3.22/mo`).
+  - **Scenario A (Classroom Scheduled, Haiku `us.` +10%):** `~$44/mo` (`~$264` / 6 mo, `~$528` / 12 mo).
+  - **Scenario B (Classroom 24/7, Haiku `us.` +10%):** `~$75–$85/mo` (`~$450–$509` / 6 mo, `~$899–$1,018` / 12 mo).
+  - **Scenario C (Research 24/7 + On-Demand Neptune + Sonnet 5 `us.` +10%):** `~$128–$143/mo` (`~$771–$860` / 6 mo, `~$1,542–$1,720` / 12 mo).
 - **One-Time Transition ([`COST_PROPOSAL_TRANSITION.md`](COST_PROPOSAL_TRANSITION.md)):**
   - Total one-time migration & temporary Neptune validation: **`~$19.86 – $48.67`** (expected `~$25.67`, payback **`< 1 day`**).
