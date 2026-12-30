@@ -971,14 +971,21 @@ class CMRKnowledgeGraphConnector:
             or os.getenv("S3_DATA_BUCKET")
             or "autoclimds-databucket-xywzg0spmapk"
         ).strip()
-        key = os.getenv("SQLITE_KG_S3_KEY", "climate_knowledge_graph_full_106k.db").strip()
+        key = os.getenv("SQLITE_KG_S3_KEY", "climate_knowledge_graph.db").strip()
         region = os.getenv("AWS_REGION", os.getenv("AWS_DEFAULT_REGION", "us-east-2")).strip()
         tmp_path = target.with_suffix(target.suffix + ".tmp")
         try:
             import boto3
+            s3 = boto3.client("s3", region_name=region)
             print(f" Downloading SQLite KG from s3://{bucket}/{key} -> {target} ...")
             target.parent.mkdir(parents=True, exist_ok=True)
-            boto3.client("s3", region_name=region).download_file(bucket, key, str(tmp_path))
+            try:
+                s3.download_file(bucket, key, str(tmp_path))
+            except Exception:
+                if key != "climate_knowledge_graph_full_106k.db":
+                    s3.download_file(bucket, "climate_knowledge_graph_full_106k.db", str(tmp_path))
+                else:
+                    raise
             os.replace(tmp_path, target)
             print(f" SQLite KG ready ({target.stat().st_size / (1024**2):.1f} MB)")
             return True
