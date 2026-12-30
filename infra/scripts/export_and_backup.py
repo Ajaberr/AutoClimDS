@@ -41,6 +41,8 @@ DEFAULT_PREFIXES = (
     "FloodSimBenchData/",
     "MRMSData/",
     "US311Data/",
+    "MLModel/",
+    "StormEventsData/",
 )
 
 
