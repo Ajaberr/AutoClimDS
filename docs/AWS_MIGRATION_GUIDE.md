@@ -10,6 +10,12 @@
 - **AutoClimDS Neptune Analytics (`g-i89ayfy7d2`, `us-east-2`, `16 m-NCU`):** `DONE` — Snapshot saved, deletion protection disabled, and graph deleted (Ray approved; `autoclim-kg` MCP endpoint offline).
 - **AutoClimDS ECS Services (`AutoClimDS-Cluster`, `us-east-2`):** `DONE (Paused at 0/0)` — Both `AutoClimDS-MCP-Service` and `AutoClimDS-Task-service-qndjc3v8` scaled to **`0/0` Tasks running**. Dormant ALB (`climds-alb-...`) remains until final Dec 31 delete.
 - **AutoClimDS Source Data (`s3://autoclimds-simulation-kg/`):** **`DONE` (Dec 28)** — Backed up off-AWS (`157` files, **`6.59 GB`**, SHA-256 verified in `backup_manifest.json`).
+- **New Sandbox Live (`917866274995`, `us-east-2`, Dec 30):** `DONE` — Stack **`autoclimds`** is `CREATE_COMPLETE` (`1/1` ECS task running, `HTTP 200 ok`, Bedrock `Claude Haiku 4.5` verified in `737 ms`, live ERA5 query passed, `$0/mo` idle Neptune).
+  - **`AlbUrl`:** `http://autocl-AppLo-32a0Qsj8stbF-919741217.us-east-2.elb.amazonaws.com`
+  - **`EcrRepositoryUri`:** `917866274995.dkr.ecr.us-east-2.amazonaws.com/autoclimds-app`
+  - **`DataBucketName` (stack):** `autoclimds-databucket-xywzg0spmapk` *(6.1 GB backup in `autoclimds-databucket-xmveusoekmlf`)*
+  - **`EfsFileSystemId`:** `fs-067b97b9b84520936`
+  - **`NeptuneS3ImportRoleArn`:** `arn:aws:iam::917866274995:role/autoclimds-NeptuneS3ImportRole-IdLOp4JVdYW6`
 - **Canvas Climate-Resilient App:** **Do not modify or delete.**
 
 ---
@@ -53,6 +59,19 @@ aws cloudformation deploy \
     BudgetAlertEmail=<TEAM_EMAIL>
 ```
 Save the stack **Outputs**: `AlbUrl`, `EcrRepositoryUri`, `DataBucketName`, `EfsFileSystemId`, `EcsClusterName`, `EcsServiceName`, and `NeptuneS3ImportRoleArn`.
+
+> **Important Setup Lessons Learned (Dec 29–30, 2026):**
+> - Set **`DesiredCount=0`** on the *initial* CloudFormation deploy (before the first image is pushed to ECR) so `AppService` never hangs waiting for an empty ECR repo; flip `0 → 1` right after pushing the image.
+> - **Brand-new AWS accounts** need the one-time ECS service-linked role (`aws iam create-service-linked-role --aws-service-name ecs.amazonaws.com`) and the one-time **Anthropic Bedrock use-case form** (via Playground).
+> - **Columbia SAML / Shibboleth sandboxes** have no `awsapps.com` `aws configure sso` URL — use **CodeBuild** (`autoclimds-codebuild-role` with `iam:PassRole` allowing `codebuild.amazonaws.com`) + **CloudShell** instead of local keys.
+> - **`climate_knowledge_graph.db` (`15.88 MB`) is gitignored** — upload it directly to S3/EFS so the new container has it. To achieve full ~106K NASA/NOAA parity at **`$0/mo` Neptune cost**, run:
+>   ```bash
+>   python infra/scripts/import_neptune_csvs_to_sqlite.py \
+>     --csv-dir ./autoclimds_s3_backup_2026-12/neptune_csvs \
+>     --db-path Agents/v3/Agents/climate_knowledge_graph.db \
+>     --with-links --with-edges
+>   ```
+>   This populates `stored_datasets`, `dataset_relationships`, and the `stored_datasets_fts` FTS5 index (queried automatically by `search_datasets_by_keywords` and `get_dataset_relationships` when Neptune is off).
 
 > **Cost-Saving Tips:**
 > - Set `DesiredCount=0` between semesters/idle weeks to drop ECS Fargate cost to `$0`.

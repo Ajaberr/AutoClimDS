@@ -948,12 +948,71 @@ class CMRKnowledgeGraphConnector:
             print(f" Neptune query failed: {e}")
             return {"results": []}
 
+    def _search_sqlite_datasets(self, keywords: str, limit: int = 10, db_path: str = "climate_knowledge_graph.db") -> List[Dict]:
+        """Local SQLite fallback search using FTS5 (`stored_datasets_fts`) with LIKE fallback."""
+        import json
+        import re
+        import sqlite3
+        from pathlib import Path
+
+        if not Path(db_path).exists():
+            return []
+        tokens = [t for t in re.findall(r"[A-Za-z0-9_]+", keywords or "") if len(t) > 1]
+        if not tokens:
+            return []
+        with sqlite3.connect(db_path) as conn:
+            has_fts = conn.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='stored_datasets_fts'"
+            ).fetchone()
+            rows = []
+            if has_fts:
+                fts_query = " OR ".join(f'"{t}"' for t in tokens[:8])
+                rows = conn.execute(
+                    """
+                    SELECT s.dataset_id, s.title, s.short_name, s.dataset_properties, s.links
+                    FROM stored_datasets_fts f
+                    JOIN stored_datasets s ON s.dataset_id = f.dataset_id
+                    WHERE stored_datasets_fts MATCH ?
+                    ORDER BY bm25(stored_datasets_fts)
+                    LIMIT ?
+                    """,
+                    (fts_query, limit),
+                ).fetchall()
+            if not rows:
+                like_pat = f"%{tokens[0].lower()}%"
+                rows = conn.execute(
+                    """
+                    SELECT dataset_id, title, short_name, dataset_properties, links
+                    FROM stored_datasets
+                    WHERE lower(COALESCE(title, '')) LIKE ?
+                       OR lower(COALESCE(short_name, '')) LIKE ?
+                       OR lower(COALESCE(dataset_properties, '')) LIKE ?
+                    ORDER BY title
+                    LIMIT ?
+                    """,
+                    (like_pat, like_pat, like_pat, limit),
+                ).fetchall()
+        results = []
+        for ds_id, title, short_name, props_raw, links_raw in rows:
+            try:
+                props = json.loads(props_raw) if props_raw else {}
+            except json.JSONDecodeError:
+                props = {}
+            results.append({
+                "dataset_id": ds_id,
+                "title": title,
+                "short_name": short_name,
+                "data_center": props.get("data_center") or props.get("archive_center", ""),
+                "science_keywords": props.get("science_keywords", ""),
+                "links": links_raw or "",
+                "doi": props.get("doi", ""),
+            })
+        return results
+
     def search_datasets_by_keywords(self, keywords: str, limit: int = 10) -> List[Dict]:
-        """Search for NASA CMR datasets using science keywords"""
+        """Search for NASA CMR / NOAA datasets (local SQLite FTS5 fallback when Neptune is off)."""
         try:
             # Build search query for datasets
-            search_terms = keywords.lower().replace(" ", "").replace(",", " OR ")
-
             query = f"""
             MATCH (d:Dataset)
             WHERE toLower(d.title) CONTAINS '{keywords.lower()}'
@@ -971,10 +1030,16 @@ class CMRKnowledgeGraphConnector:
             """
 
             result = self.execute_query(query)
-            return result.get("results", [])
-
+            rows = result.get("results", [])
+            if rows:
+                return rows
         except Exception as e:
-            print(f" Dataset search failed: {e}")
+            print(f" Neptune dataset search unavailable, falling back to SQLite: {e}")
+
+        try:
+            return self._search_sqlite_datasets(keywords, limit=limit)
+        except Exception as e:
+            print(f" SQLite dataset search failed: {e}")
             return []
 
     def get_dataset_metadata(self, dataset_id: str) -> Dict:
@@ -1076,8 +1141,52 @@ class CMRKnowledgeGraphConnector:
             print(f" Dataset metadata retrieval failed: {e}")
             return {}
 
+    def _get_sqlite_dataset_relationships(self, dataset_id: str, db_path: str = "climate_knowledge_graph.db") -> Dict:
+        """Fetch dataset relationships from local SQLite `dataset_relationships` table."""
+        import json
+        import sqlite3
+        from pathlib import Path
+
+        if not Path(db_path).exists():
+            return {}
+        relationships: Dict[str, List[Dict]] = {}
+        with sqlite3.connect(db_path) as conn:
+            rows = conn.execute(
+                """
+                SELECT relationship_type, connected_id, connected_labels, connected_properties
+                FROM dataset_relationships
+                WHERE dataset_id = ?
+                ORDER BY relationship_type
+                LIMIT 50
+                """,
+                (dataset_id.strip(),),
+            ).fetchall()
+        for rel_type, connected_id, labels_raw, props_raw in rows:
+            rel_key = rel_type or "unknown"
+            try:
+                labels = json.loads(labels_raw) if labels_raw else []
+            except json.JSONDecodeError:
+                labels = []
+            try:
+                props = json.loads(props_raw) if props_raw else {}
+            except json.JSONDecodeError:
+                props = {}
+            relationships.setdefault(rel_key, []).append({
+                "id": connected_id,
+                "labels": labels,
+                "properties": props,
+            })
+        return relationships
+
     def get_dataset_relationships(self, dataset_id: str) -> Dict:
-        """Get all relationships and connected entities for a dataset"""
+        """Get all relationships and connected entities for a dataset (SQLite first, Neptune fallback)."""
+        try:
+            local_rels = self._get_sqlite_dataset_relationships(dataset_id)
+            if local_rels:
+                return local_rels
+        except Exception as e:
+            print(f" SQLite relationships lookup failed: {e}")
+
         try:
             query = f"""
             MATCH (d:Dataset)-[r]-(connected)
