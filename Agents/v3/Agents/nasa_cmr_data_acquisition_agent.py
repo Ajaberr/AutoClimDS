@@ -2729,6 +2729,62 @@ class DownloadNOAADataTool(BaseTool):
 
 
 
+class SearchStoredDatasetsTool(BaseTool):
+    """Search ~109K stored NASA/NOAA datasets using local SQLite FTS5 (Neptune fallback)."""
+    name: str = "search_stored_datasets"
+    description: str = (
+        "Search all ~109K stored NASA/NOAA datasets by keywords using local SQLite FTS5 "
+        "(falls back to Neptune/LIKE when needed). Input: keywords string, or 'keywords|limit' "
+        "(e.g. 'precipitation NYC|10'). Returns dataset_id, title, short_name, data_center, DOI, and links."
+    )
+
+    def _run(self, query: str, run_manager: Optional[CallbackManagerForToolRun] = None) -> str:
+        try:
+            raw = (query or "").strip()
+            if not raw:
+                return "Please provide search keywords (e.g. 'precipitation NYC' or 'sea surface temperature|10')."
+            if "|" in raw:
+                kw_part, lim_part = raw.rsplit("|", 1)
+                keywords = kw_part.strip()
+                try:
+                    limit = max(1, min(50, int(lim_part.strip())))
+                except ValueError:
+                    keywords = raw
+                    limit = 10
+            else:
+                keywords = raw
+                limit = 10
+
+            matches = kg_connector.search_datasets_by_keywords(keywords, limit=limit)
+            if not matches:
+                return f"No stored NASA/NOAA datasets found for '{keywords}'."
+
+            lines = [f"Found {len(matches)} stored NASA/NOAA dataset(s) for '{keywords}':\n"]
+            for i, ds in enumerate(matches, 1):
+                ds_id = ds.get("dataset_id", "")
+                title = ds.get("title", "No title")
+                short_name = ds.get("short_name", "")
+                dc = ds.get("data_center", "")
+                doi = ds.get("doi", "")
+                links = ds.get("links", "")
+                if isinstance(links, list):
+                    link_preview = ", ".join(
+                        l.get("url", str(l)) if isinstance(l, dict) else str(l) for l in links[:3]
+                    )
+                else:
+                    link_preview = str(links)[:300]
+                lines.append(
+                    f"{i}. {title}\n"
+                    f"   - dataset_id: {ds_id}\n"
+                    f"   - short_name: {short_name} | data_center: {dc}"
+                    + (f" | doi: {doi}" if doi else "")
+                    + (f"\n   - links: {link_preview}" if link_preview and link_preview != "[]" else "")
+                )
+            return "\n".join(lines)
+        except Exception as e:
+            return f" Error searching stored datasets: {str(e)}"
+
+
 class ListAllStoredDatasetsTool(BaseTool):
     """List ALL datasets from the knowledge graph database for comprehensive analysis"""
     name: str = "list_all_stored_datasets"
@@ -4971,6 +5027,7 @@ def create_nasa_cmr_agent():
         QueryNOAADatasetTool(),               # NOAA: Query NOAA CDO API for dataset info
         SearchNOAALocationsTool(),            # NOAA: Search for location codes
         DownloadNOAADataTool(),               # NOAA: Download climate data from NOAA CDO API
+        SearchStoredDatasetsTool(),           # PRIMARY: Keyword search across ~109K NASA/NOAA datasets (SQLite FTS5)
         ListAllStoredDatasetsTool(),          # PRIMARY: List ALL datasets in database (no keyword filtering)
         ProcessAllDatasetsForDataAccessTool(), # COMPREHENSIVE: Process ALL datasets systematically for data access
         QueryExistingDatasetTool(),           # Database: Query specific existing datasets
@@ -5014,7 +5071,8 @@ def create_nasa_cmr_agent():
     CORE MISSION: Add data access (Earthdata URLs, NOAA API access, and S3 paths) to existing datasets, don't discover new ones!
 
     CAPABILITIES:
-    - Search existing stored datasets from the knowledge graph database
+    - Search ~109K stored NASA/NOAA datasets by keyword using 'search_stored_datasets' (local SQLite FTS5, $0 Neptune)
+    - List existing stored datasets from the knowledge graph database
     - Query NOAA Climate Data Online API for NOAA datasets (requires API token)
     - Download climate data directly from NOAA CDO API
     - Find data access locations (Earthdata URLs, NOAA API, and S3 paths) for stored datasets that lack access
@@ -5024,7 +5082,8 @@ def create_nasa_cmr_agent():
 
     SIMPLE DATABASE-FIRST WORKFLOW:
     0. ASK FOR CLARIFICATION: Use 'ask_data_processing_followup' WHENEVER you need more details about data processing, visualization, analysis goals, or output requirements - at ANY point in the workflow!
-    1. LIST ALL: Use 'list_all_stored_datasets' to see ALL datasets in database (NO keyword filtering)
+    1. SEARCH FIRST: Use 'search_stored_datasets' (e.g. "precipitation NYC|10") to find matching NASA/NOAA datasets across ~109K stored entries via SQLite FTS5.
+    2. LIST ALL: Use 'list_all_stored_datasets' to see ALL datasets in database (NO keyword filtering)
     2. VALIDATE LINKS: Use 'validate_all_data_links_compatibility' to check which existing links work with current authentication
     3. PROCESS ALL: Use 'process_all_datasets_for_data_access' to systematically find access for ALL datasets (replaces existing paths with better ones)
     4. INDIVIDUAL: Use 'find_data_access_for_dataset' + 'add_data_url_to_dataset' for specific datasets (can replace existing paths)
@@ -5070,7 +5129,7 @@ def create_nasa_cmr_agent():
 
     WORKFLOW C - Research-Specific Data Access:
     User: "I need ocean temperature datasets"
-    1. list_all_stored_datasets: "100" (SHOW ALL DATASETS - LLM WILL IDENTIFY OCEAN DATASETS)
+    1. search_stored_datasets: "ocean temperature|15" (FAST FTS5 KEYWORD SEARCH ACROSS ~109K NASA/NOAA DATASETS)
     2. For ocean datasets: find_data_access_for_dataset: [dataset_id] (LLM FINDS RELEVANT ACCESS)
     3. load_data: [ocean_data_paths] (LOAD ACTUAL OCEAN TEMPERATURE DATA)
     4. validate_data_quality: [research context] (ASSESS DATA FOR RESEARCH)
@@ -5127,6 +5186,7 @@ def create_nasa_cmr_agent():
 def get_nasa_cmr_tools():
         """Get NASA CMR tools for orchestrator integration"""
         return [
+            SearchStoredDatasetsTool(),           # PRIMARY: Keyword search across ~109K NASA/NOAA datasets (SQLite FTS5)
             ListAllStoredDatasetsTool(),          # PRIMARY: List ALL datasets in database (no keyword filtering)
             ProcessAllDatasetsForDataAccessTool(), # COMPREHENSIVE: Process ALL datasets systematically for data access
             QueryExistingDatasetTool(),           # Database: Query specific existing datasets
