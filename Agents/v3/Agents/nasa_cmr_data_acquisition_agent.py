@@ -948,6 +948,49 @@ class CMRKnowledgeGraphConnector:
             print(f" Neptune query failed: {e}")
             return {"results": []}
 
+    _SQLITE_KG_DOWNLOAD_ATTEMPTED = False
+
+    def _ensure_sqlite_kg_db(self, db_path: str = "climate_knowledge_graph.db") -> bool:
+        """Auto-download the full 106K NASA/NOAA SQLite KG DB from S3 once if missing/small."""
+        import os
+        from pathlib import Path
+
+        target = Path(db_path)
+        min_bytes = int(os.getenv("SQLITE_KG_MIN_BYTES", str(100 * 1024 * 1024)))
+        if target.exists() and target.stat().st_size >= min_bytes:
+            return True
+        if os.getenv("SQLITE_KG_AUTO_DOWNLOAD", "1").lower() in ("0", "false", "no"):
+            return target.exists()
+        if type(self)._SQLITE_KG_DOWNLOAD_ATTEMPTED:
+            return target.exists()
+        type(self)._SQLITE_KG_DOWNLOAD_ATTEMPTED = True
+
+        bucket = (
+            os.getenv("SQLITE_KG_S3_BUCKET")
+            or os.getenv("DATA_BUCKET")
+            or os.getenv("S3_DATA_BUCKET")
+            or "autoclimds-databucket-xywzg0spmapk"
+        ).strip()
+        key = os.getenv("SQLITE_KG_S3_KEY", "climate_knowledge_graph_full_106k.db").strip()
+        region = os.getenv("AWS_REGION", os.getenv("AWS_DEFAULT_REGION", "us-east-2")).strip()
+        tmp_path = target.with_suffix(target.suffix + ".tmp")
+        try:
+            import boto3
+            print(f" Downloading SQLite KG from s3://{bucket}/{key} -> {target} ...")
+            target.parent.mkdir(parents=True, exist_ok=True)
+            boto3.client("s3", region_name=region).download_file(bucket, key, str(tmp_path))
+            os.replace(tmp_path, target)
+            print(f" SQLite KG ready ({target.stat().st_size / (1024**2):.1f} MB)")
+            return True
+        except Exception as e:
+            print(f" SQLite KG S3 auto-download skipped/failed: {e}")
+            try:
+                if tmp_path.exists():
+                    tmp_path.unlink()
+            except OSError:
+                pass
+            return target.exists()
+
     def _search_sqlite_datasets(self, keywords: str, limit: int = 10, db_path: str = "climate_knowledge_graph.db") -> List[Dict]:
         """Local SQLite fallback search using FTS5 (`stored_datasets_fts`) with LIKE fallback."""
         import json
@@ -955,6 +998,7 @@ class CMRKnowledgeGraphConnector:
         import sqlite3
         from pathlib import Path
 
+        self._ensure_sqlite_kg_db(db_path)
         if not Path(db_path).exists():
             return []
         tokens = [t for t in re.findall(r"[A-Za-z0-9_]+", keywords or "") if len(t) > 1]
@@ -1147,6 +1191,7 @@ class CMRKnowledgeGraphConnector:
         import sqlite3
         from pathlib import Path
 
+        self._ensure_sqlite_kg_db(db_path)
         if not Path(db_path).exists():
             return {}
         relationships: Dict[str, List[Dict]] = {}
